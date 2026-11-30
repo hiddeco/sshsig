@@ -10,13 +10,12 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// Derive a reproducible issuer key. The benchmark only queries revocations,
-// so its certificates need no signatures.
-func benchmarkCA(b *testing.B, i int) ssh.PublicKey {
+// Derive a reproducible signing key for the benchmark fixtures.
+func benchmarkSigner(b *testing.B, i int) ssh.Signer {
 	b.Helper()
 	var seed [ed25519.SeedSize]byte
 	binary.BigEndian.PutUint64(seed[:8], uint64(i+1))
-	key, err := ssh.NewPublicKey(ed25519.NewKeyFromSeed(seed[:]).Public())
+	key, err := ssh.NewSignerFromKey(ed25519.NewKeyFromSeed(seed[:]))
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -27,16 +26,16 @@ func BenchmarkBinaryKRL(b *testing.B) {
 	for _, size := range []int{1, 128, 2048} {
 		for _, shape := range []string{"issuers", "repeated-issuer", "ranges", "bitmaps"} {
 			b.Run(fmt.Sprintf("%s/%d", shape, size), func(b *testing.B) {
-				ca := benchmarkCA(b, 0)
+				ca := benchmarkSigner(b, 0)
 				var sections, subs []byte
 				for i := range size {
 					n := uint64(4*i + 1)
 					switch shape {
 					case "issuers":
-						ca = benchmarkCA(b, i)
-						sections = append(sections, certSec(ca.Marshal(), sec(0x20, u64(n)))...)
+						ca = benchmarkSigner(b, i)
+						sections = append(sections, certSec(ca.PublicKey().Marshal(), sec(0x20, u64(n)))...)
 					case "repeated-issuer":
-						sections = append(sections, certSec(ca.Marshal(), sec(0x20, u64(n)))...)
+						sections = append(sections, certSec(ca.PublicKey().Marshal(), sec(0x20, u64(n)))...)
 					case "ranges":
 						subs = append(subs, sec(0x21, u64(n), u64(n+1))...)
 					case "bitmaps":
@@ -44,7 +43,7 @@ func BenchmarkBinaryKRL(b *testing.B) {
 					}
 				}
 				if len(subs) > 0 {
-					sections = certSec(ca.Marshal(), subs)
+					sections = certSec(ca.PublicKey().Marshal(), subs)
 				}
 				wire := cat(hdr, sections)
 				b.Run("parse", func(b *testing.B) {
@@ -63,13 +62,18 @@ func BenchmarkBinaryKRL(b *testing.B) {
 				for _, name := range []string{"hit", "miss"} {
 					b.Run(name, func(b *testing.B) {
 						hit := name == "hit"
-						cert := &ssh.Certificate{Key: benchmarkCA(b, size), SignatureKey: ca, Serial: uint64(4*size - 3)}
+						cert := certTemplate(benchmarkSigner(b, size).PublicKey())
+						cert.Serial = uint64(4*size - 3)
 						if !hit {
 							cert.Serial += 3
 						}
+						query, err := ssh.ParsePublicKey(signedCertBlob(b, cert, ca, nil))
+						if err != nil {
+							b.Fatal(err)
+						}
 						b.ReportAllocs()
 						for b.Loop() {
-							if list.IsRevoked(cert) != hit {
+							if list.IsRevoked(query) != hit {
 								b.Fatal("incorrect lookup")
 							}
 						}

@@ -3,8 +3,8 @@ package krl
 import (
 	"crypto/sha1"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
-	"strings"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -19,7 +19,8 @@ var (
 	ErrUnsupported = errors.New("krl: unsupported")
 )
 
-// KRL is a parsed key revocation list. Its zero value revokes nothing.
+// KRL is a parsed key revocation list, safe for concurrent lookups. Its
+// zero value revokes no valid keys.
 type KRL struct {
 	// keys holds the wire blobs of explicitly revoked keys.
 	keys   map[string]struct{}
@@ -47,28 +48,44 @@ type serialBitmap struct {
 	bits   []byte
 }
 
-// IsRevoked reports whether key is revoked. A certificate is revoked if its
-// key or CA key is revoked, or if a certificate section for its CA, or for
-// any CA, lists its serial or key ID. It panics if k or key is nil.
+// IsRevoked reports whether key is revoked. For a verified signature, pass
+// the public key embedded in that signature.
+//
+// A certificate is revoked if its key or CA key is revoked, or if a section
+// for its CA or for any CA lists its serial number or key ID.
+//
+// IsRevoked interprets the SSH wire encoding of key, including keys supplied
+// by an agent. It treats an unparseable key or malformed certificate ID as
+// revoked. Callers must authenticate certificates separately.
+// IsRevoked panics if k or key is nil.
 func (k *KRL) IsRevoked(key ssh.PublicKey) bool {
-	cert, ok := key.(*ssh.Certificate)
-	if !ok {
-		return k.keyRevoked(key.Marshal())
+	if k == nil || key == nil {
+		panic("krl: nil KRL or key")
 	}
-	if cert.Key != nil && k.keyRevoked(cert.Key.Marshal()) {
+	if cert, ok := key.(*ssh.Certificate); ok && (cert == nil || cert.Key == nil || cert.SignatureKey == nil || cert.Signature == nil) {
 		return true
 	}
-	if cert.SignatureKey != nil {
-		ca := cert.SignatureKey.Marshal()
-		if k.keyRevoked(ca) {
-			return true
-		}
-		if s := k.certs[string(ca)]; s != nil && s.revokes(cert) {
-			return true
-		}
+	parsed, err := ssh.ParsePublicKey(key.Marshal())
+	if err != nil {
+		return true
+	}
+	cert, ok := parsed.(*ssh.Certificate)
+	if !ok {
+		return k.keyRevoked(parsed.Marshal())
+	}
+	keyID, valid := normalizeCertificateText(cert.KeyId)
+	if !valid || k.keyRevoked(cert.Key.Marshal()) {
+		return true
+	}
+	ca := cert.SignatureKey.Marshal()
+	if k.keyRevoked(ca) {
+		return true
+	}
+	if s := k.certs[string(ca)]; s != nil && s.revokes(cert.Serial, keyID) {
+		return true
 	}
 	s := k.certs[""]
-	return s != nil && s.revokes(cert)
+	return s != nil && s.revokes(cert.Serial, keyID)
 }
 
 // keyRevoked reports whether the plain key is revoked by an explicit key or
@@ -90,12 +107,10 @@ func (k *KRL) keyRevoked(blob []byte) bool {
 	return false
 }
 
-func (s *certScope) revokes(cert *ssh.Certificate) bool {
-	// OpenSSH drops a single terminating NUL when it loads the certificate.
-	if _, ok := s.keyIDs[strings.TrimSuffix(cert.KeyId, "\x00")]; ok {
+func (s *certScope) revokes(serial uint64, keyID string) bool {
+	if _, ok := s.keyIDs[keyID]; ok {
 		return true
 	}
-	serial := cert.Serial
 	if _, ok := s.serials[serial]; ok {
 		return true
 	}
@@ -121,4 +136,20 @@ func (b serialBitmap) has(serial uint64) bool {
 		return false
 	}
 	return b.bits[uint64(len(b.bits))-1-n/8]&(1<<(n%8)) != 0
+}
+
+func (k *KRL) addKey(blob []byte) {
+	if k.keys == nil {
+		k.keys = make(map[string]struct{})
+	}
+	k.keys[string(blob)] = struct{}{}
+}
+
+// Parse parses an OpenSSH revocation file. If b begins with the binary
+// KRL magic, Parse calls [ParseBinary]. Otherwise it calls [ParseKeyList].
+func Parse(b []byte) (*KRL, error) {
+	if len(b) >= 8 && binary.BigEndian.Uint64(b) == krlMagic {
+		return ParseBinary(b)
+	}
+	return ParseKeyList(b)
 }

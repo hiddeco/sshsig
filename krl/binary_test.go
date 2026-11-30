@@ -278,6 +278,7 @@ func handBuilt(t testing.TB) []handBuiltCase {
 	if string(h1[:]) > string(h2[:]) {
 		h1, h2 = h2, h1
 	}
+	userSHA256 := sha256.Sum256(user)
 	caSHA1, caSHA256 := sha1.Sum(ca), sha256.Sum256(ca)
 	certSHA1, certSHA256 := sha1.Sum(userCert), sha256.Sum256(userCert)
 	// The RSA CA key with e encoded as a non-minimal mpint (00 01 00 01).
@@ -290,8 +291,20 @@ func handBuilt(t testing.TB) []handBuiltCase {
 	skECDSACert := skCert(t, readKey(t, "user.pub"), skECDSA)
 	skEd25519Cert := skCert(t, readKey(t, "user.pub"), skEd25519)
 
+	bitmap := func(mp []byte) []byte {
+		return cat(hdr, certSec(ca, sec(0x22, u64(5), str(mp))))
+	}
+
 	return []handBuiltCase{
 		// Malformed.
+		{name: "comment with embedded NUL", krl: header(1, 0, "", "a\x00b"), wantErr: ErrMalformed},
+		{name: "key ID with embedded NUL", krl: cat(hdr, certSec(ca, sec(0x23, str([]byte("alice\x00-cert"))))), wantErr: ErrMalformed},
+		{name: "key ID with two trailing NULs", krl: cat(hdr, certSec(ca, sec(0x23, str([]byte("alice-cert\x00\x00"))))), wantErr: ErrMalformed},
+		{name: "extension name with embedded NUL", krl: cat(hdr, sec(0xff, ext("a\x00b", 0, ""))), wantErr: ErrMalformed},
+		{name: "certificate extension name with embedded NUL", krl: cat(hdr, certSec(ca, sec(0x39, ext("a\x00b", 1, "")))), wantErr: ErrMalformed},
+		{name: "bitmap 2049 byte magnitude", krl: bitmap(bytes.Repeat([]byte{1}, 2049)), wantErr: ErrMalformed},
+		{name: "bitmap 2050 byte padded wire value", krl: bitmap(cat(make([]byte, 2049), []byte{1})), wantErr: ErrMalformed},
+		{name: "bitmap 2050 zero bytes", krl: bitmap(make([]byte, 2050)), wantErr: ErrMalformed},
 		{name: "bad magic", krl: append([]byte("SSHKRL\n\x01"), hdr[8:]...), wantErr: ErrMalformed},
 		{name: "truncated header", krl: hdr[:20], wantErr: ErrMalformed},
 		{name: "last 3 bytes cut", krl: cat(hdr, certSec(ca, serial5))[:len(hdr)+len(certSec(ca, serial5))-3], wantErr: ErrMalformed},
@@ -300,6 +313,8 @@ func handBuilt(t testing.TB) []handBuiltCase {
 		{name: "reserved length 0xFFFFFFFF", krl: cat(hdr[:36], u32(0xFFFFFFFF), make([]byte, 8)), wantErr: ErrMalformed},
 		{name: "section length past end", krl: cat(hdr, []byte{0x02}, u32(100), str(user)), wantErr: ErrMalformed},
 		{name: "explicit key trailing bytes", krl: cat(hdr, sec(0x02, str(user), []byte{0, 0})), wantErr: ErrMalformed},
+		{name: "sha1 hash of 21 bytes", krl: cat(hdr, sec(0x03, str(make([]byte, 21)))), wantErr: ErrMalformed},
+		{name: "sha256 hash of 33 bytes", krl: cat(hdr, sec(0x05, str(make([]byte, 33)))), wantErr: ErrMalformed},
 		{name: "sha1 hash of 19 bytes", krl: cat(hdr, sec(0x03, str(make([]byte, 19)))), wantErr: ErrMalformed},
 		{name: "sha256 hash of 31 bytes", krl: cat(hdr, sec(0x05, str(make([]byte, 31)))), wantErr: ErrMalformed},
 		{name: "extension trailing data", krl: cat(hdr, sec(0xff, ext("x@example.org", 0, ""), []byte("z"))), wantErr: ErrMalformed},
@@ -307,6 +322,8 @@ func handBuilt(t testing.TB) []handBuiltCase {
 		{name: "subsection truncated", krl: cat(hdr, certSec(ca, serial5, []byte{0x20, 0})), wantErr: ErrMalformed},
 		{name: "CA key garbage", krl: cat(hdr, certSec([]byte("abc"), serial5)), wantErr: ErrMalformed},
 		{name: "CA key trailing byte", krl: cat(hdr, certSec(cat(ca, []byte{0}), serial5)), wantErr: ErrMalformed},
+		{name: "CA key RSA negative modulus", krl: cat(hdr, certSec(negativeRSABlob, serial5)), wantErr: ErrMalformed},
+		{name: "CA key RSA negative one modulus", krl: cat(hdr, certSec(rsaModulusBlob([]byte{0xff}), serial5)), wantErr: ErrMalformed},
 		{name: "CA key short ed25519", krl: cat(hdr, certSec(cat(str([]byte("ssh-ed25519")), str(make([]byte, 31))), serial5)), wantErr: ErrMalformed},
 		{name: "serial list holding 0", krl: cat(hdr, certSec(ca, sec(0x20, u64(5), u64(0)))), wantErr: ErrMalformed},
 		{name: "serial list of 12 bytes", krl: cat(hdr, certSec(ca, sec(0x20, u64(5), u32(0)))), wantErr: ErrMalformed},
@@ -333,6 +350,7 @@ func handBuilt(t testing.TB) []handBuiltCase {
 		{name: "CA key ML-DSA-44", krl: cat(hdr, certSec(mldsaBlob(t, ssh.KeyAlgoMLDSA44), serial5)), wantErr: ErrUnsupported},
 		{name: "CA key ML-DSA-65", krl: cat(hdr, certSec(mldsaBlob(t, ssh.KeyAlgoMLDSA65), serial5)), wantErr: ErrUnsupported},
 		{name: "CA key ML-DSA-87", krl: cat(hdr, certSec(mldsaBlob(t, ssh.KeyAlgoMLDSA87), serial5)), wantErr: ErrUnsupported},
+		{name: "CA key RSA zero modulus", krl: cat(hdr, certSec(rsaModulusBlob(nil), serial5)), wantErr: ErrUnsupported},
 		{name: "CA key RSA 1023 bits", krl: cat(hdr, certSec(rsaBlob(1023), serial5)), wantErr: ErrUnsupported},
 		{name: "CA key RSA 16385 bits", krl: cat(hdr, certSec(rsaBlob(16385), serial5)), wantErr: ErrMalformed},
 		{name: "signature section", krl: cat(hdr, sec(0x02, str(other)), []byte{0x04}, str(ca), str(make([]byte, 64))), wantErr: ErrUnsupported, stricter: true},
@@ -342,6 +360,12 @@ func handBuilt(t testing.TB) []handBuiltCase {
 		{name: "RSA CA key with exponent 2^25+1", krl: cat(hdr, certSec(rsaBlobE(2048, []byte{2, 0, 0, 1}), serial5)), wantErr: ErrMalformed, stricter: true},
 
 		// Accepted.
+		{name: "terminated key ID", krl: cat(hdr, certSec(ca, sec(0x23, str([]byte("alice-cert\x00"))))), certRevoked: true},
+		{name: "terminated comment and binary reserved", krl: header(1, 0, "a\x00b", "comment\x00")},
+		{name: "terminated extension name and binary contents", krl: cat(hdr, sec(0xff, ext("name\x00", 0, "a\x00b")))},
+		{name: "bitmap 2048 byte magnitude", krl: bitmap(bytes.Repeat([]byte{1}, 2048)), certRevoked: true},
+		{name: "bitmap 2048 byte magnitude with sign padding", krl: bitmap(cat([]byte{0}, bytes.Repeat([]byte{0x81}, 2048))), certRevoked: true},
+		{name: "bitmap 2049 byte padded wire value", krl: bitmap(cat(make([]byte, 2048), []byte{1})), certRevoked: true},
 		{name: "header only", krl: hdr},
 		{name: "non-zero flags", krl: header(1, 7, "", "")},
 		{name: "reserved and comment", krl: cat(header(1, 0, "r", "c"), sec(0x02, str(user))), certRevoked: true, plainRevoked: true},
@@ -352,6 +376,9 @@ func handBuilt(t testing.TB) []handBuiltCase {
 		{name: "garbage explicit key blob", krl: cat(hdr, sec(0x02, str([]byte("abc"))))},
 		{name: "explicit key of unknown type", krl: cat(hdr, sec(0x02, str(cat(str([]byte("ssh-foo")), str(make([]byte, 32))))))},
 		{name: "explicit key holding a certificate", krl: cat(hdr, sec(0x02, str(userCert)))},
+		{name: "explicit key differs by one bit", krl: cat(hdr, sec(0x02, str(flip(user, -1, 1))))},
+		{name: "sha256 differs by one bit", krl: cat(hdr, sec(0x05, str(flip(userSHA256[:], 0, 1))))},
+		{name: "key ID differs by one byte", krl: cat(hdr, certSec(ca, sec(0x23, str([]byte("Alice-cert")))))},
 		{name: "duplicate explicit key", krl: cat(hdr, sec(0x02, str(user), str(user))), certRevoked: true, plainRevoked: true},
 		{name: "empty sha256 section", krl: cat(hdr, sec(0x05))},
 		{name: "sha256 hashes out of order", krl: cat(hdr, sec(0x05, str(h2[:]), str(h1[:]))), certRevoked: true, plainRevoked: true},
@@ -398,7 +425,12 @@ func TestParseBinary_HandBuilt(t *testing.T) {
 			}
 			k, err := ParseBinary(tc.krl)
 			if tc.wantErr != nil {
-				assert.ErrorIs(t, err, tc.wantErr)
+				require.ErrorIs(t, err, tc.wantErr)
+				if tc.wantErr == ErrMalformed {
+					assert.NotErrorIs(t, err, ErrUnsupported)
+				} else {
+					assert.NotErrorIs(t, err, ErrMalformed)
+				}
 				assert.Nil(t, k)
 				assert.True(t, strings.HasPrefix(err.Error(), "krl: "), err.Error())
 				return

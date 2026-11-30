@@ -6,10 +6,10 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"math/bits"
 
+	"golang.org/x/crypto/cryptobyte"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -37,41 +37,40 @@ const (
 	certExtension    = 0x39
 )
 
-// RSA modulus sizes, in bits, accepted for a CA key.
+// RSA modulus size limits in bits. The minimum applies only to CA keys.
 const (
 	rsaMinBits = 1024
 	rsaMaxBits = 16384
 )
 
-// keyAlgos are the plain key types accepted for the CA of a certificate
-// section.
-var keyAlgos = map[string]bool{
-	ssh.KeyAlgoRSA:        true,
-	ssh.KeyAlgoECDSA256:   true,
-	ssh.KeyAlgoECDSA384:   true,
-	ssh.KeyAlgoECDSA521:   true,
-	ssh.KeyAlgoSKECDSA256: true,
-	ssh.KeyAlgoED25519:    true,
-	ssh.KeyAlgoSKED25519:  true,
+// keyAlgos is the set of supported plain key types, including CA keys
+// and the keys embedded in certificates.
+var keyAlgos = map[string]struct{}{
+	ssh.KeyAlgoRSA:        {},
+	ssh.KeyAlgoECDSA256:   {},
+	ssh.KeyAlgoECDSA384:   {},
+	ssh.KeyAlgoECDSA521:   {},
+	ssh.KeyAlgoSKECDSA256: {},
+	ssh.KeyAlgoED25519:    {},
+	ssh.KeyAlgoSKED25519:  {},
 }
 
-// ParseBinary parses the binary format of PROTOCOL.krl. It returns an error,
-// and no KRL, if any part of b is malformed or unsupported.
+// ParseBinary parses a binary OpenSSH key revocation list.
+// Errors wrap [ErrMalformed] or [ErrUnsupported].
 //
-// Errors wrap ErrMalformed or ErrUnsupported. Signature sections are
-// unsupported, as are unknown section types, unknown certificate
-// subsection types and critical extensions.
+// Unknown section types, unknown certificate subsection types, critical
+// extensions, and signature sections are unsupported.
 func ParseBinary(b []byte) (*KRL, error) {
-	r := reader{b: b}
-	magic, ok := r.uint64()
-	if !ok {
+	r := cryptobyte.String(b)
+	var magic uint64
+	if !r.ReadUint64(&magic) {
 		return nil, fmt.Errorf("%w: truncated header", ErrMalformed)
 	}
 	if magic != krlMagic {
 		return nil, fmt.Errorf("%w: bad magic %#016x", ErrMalformed, magic)
 	}
-	version, ok := r.uint32()
-	if !ok {
+	var version uint32
+	if !r.ReadUint32(&version) {
 		return nil, fmt.Errorf("%w: truncated header", ErrMalformed)
 	}
 	if version != krlFormatVersion {
@@ -79,25 +78,24 @@ func ParseBinary(b []byte) (*KRL, error) {
 	}
 	// krl_version, generated_date, flags, reserved and comment carry
 	// nothing that affects revocation.
-	for i := 0; i < 3; i++ {
-		if _, ok := r.uint64(); !ok {
-			return nil, fmt.Errorf("%w: truncated header", ErrMalformed)
-		}
+	if !r.Skip(3 * 8) {
+		return nil, fmt.Errorf("%w: truncated header", ErrMalformed)
 	}
-	if _, err := r.string("reserved"); err != nil {
+	if _, err := readString(&r, "reserved"); err != nil {
 		return nil, fmt.Errorf("%w: header %w", ErrMalformed, err)
 	}
-	if _, err := r.cstring("comment"); err != nil {
+	if _, err := readCString(&r, "comment"); err != nil {
 		return nil, fmt.Errorf("%w: header %w", ErrMalformed, err)
 	}
 
 	k := &KRL{}
-	for r.len() > 0 {
-		typ, _ := r.byte()
+	for !r.Empty() {
+		var typ byte
+		r.ReadUint8(&typ)
 		if typ == sectionSignature {
 			return nil, fmt.Errorf("%w: signature section", ErrUnsupported)
 		}
-		data, err := r.string("section")
+		data, err := readString(&r, "section")
 		if err != nil {
 			return nil, fmt.Errorf("%w: section %d: %w", ErrMalformed, typ, err)
 		}
@@ -123,18 +121,15 @@ func ParseBinary(b []byte) (*KRL, error) {
 }
 
 func (k *KRL) parseExplicitKeys(data []byte) error {
-	r := reader{b: data}
-	for r.len() > 0 {
+	r := cryptobyte.String(data)
+	for !r.Empty() {
 		// ssh-keygen stores the blob without parsing it, so neither does
 		// this; a blob that is not a plain key never matches.
-		blob, err := r.string("public key")
+		blob, err := readString(&r, "public key")
 		if err != nil {
 			return fmt.Errorf("%w: explicit key section: %w", ErrMalformed, err)
 		}
-		if k.keys == nil {
-			k.keys = make(map[string]struct{})
-		}
-		k.keys[string(blob)] = struct{}{}
+		k.addKey(blob)
 	}
 	return nil
 }
@@ -142,9 +137,9 @@ func (k *KRL) parseExplicitKeys(data []byte) error {
 // parseHashes parses a fingerprint section of hashes of the given size,
 // passing each to add. Hashes may appear in any order and more than once.
 func parseHashes(data []byte, size int, add func([]byte)) error {
-	r := reader{b: data}
-	for r.len() > 0 {
-		h, err := r.string("hash")
+	r := cryptobyte.String(data)
+	for !r.Empty() {
+		h, err := readString(&r, "hash")
 		if err != nil {
 			return fmt.Errorf("%w: fingerprint section: %w", ErrMalformed, err)
 		}
@@ -160,20 +155,20 @@ func parseHashes(data []byte, size int, add func([]byte)) error {
 // ErrUnsupported if it is critical. Any non-zero is_critical byte counts as
 // true, as ssh-keygen treats it.
 func parseExtension(data []byte) error {
-	r := reader{b: data}
-	name, err := r.cstring("extension name")
+	r := cryptobyte.String(data)
+	name, err := readCString(&r, "extension name")
 	if err != nil {
 		return fmt.Errorf("%w: extension: %w", ErrMalformed, err)
 	}
-	critical, ok := r.byte()
-	if !ok {
+	var critical byte
+	if !r.ReadUint8(&critical) {
 		return fmt.Errorf("%w: extension %q: truncated", ErrMalformed, name)
 	}
-	if _, err := r.string("extension contents"); err != nil {
+	if _, err := readString(&r, "extension contents"); err != nil {
 		return fmt.Errorf("%w: extension %q: %w", ErrMalformed, name, err)
 	}
-	if r.len() > 0 {
-		return fmt.Errorf("%w: extension %q: %d bytes of trailing data", ErrMalformed, name, r.len())
+	if !r.Empty() {
+		return fmt.Errorf("%w: extension %q: %d bytes of trailing data", ErrMalformed, name, len(r))
 	}
 	if critical != 0 {
 		return fmt.Errorf("%w: critical extension %q", ErrUnsupported, name)
@@ -196,12 +191,12 @@ func (k *KRL) addSHA256(h []byte) {
 }
 
 func (k *KRL) parseCertificates(data []byte) error {
-	r := reader{b: data}
-	ca, err := r.string("CA key")
+	r := cryptobyte.String(data)
+	ca, err := readString(&r, "CA key")
 	if err != nil {
 		return fmt.Errorf("%w: certificate section: %w", ErrMalformed, err)
 	}
-	if _, err := r.string("reserved"); err != nil {
+	if _, err := readString(&r, "reserved"); err != nil {
 		return fmt.Errorf("%w: certificate section: %w", ErrMalformed, err)
 	}
 	var issuer string
@@ -224,9 +219,10 @@ func (k *KRL) parseCertificates(data []byte) error {
 		k.certs[issuer] = s
 	}
 
-	for r.len() > 0 {
-		typ, _ := r.byte()
-		sub, err := r.string("subsection")
+	for !r.Empty() {
+		var typ byte
+		r.ReadUint8(&typ)
+		sub, err := readString(&r, "subsection")
 		if err != nil {
 			return fmt.Errorf("%w: certificate subsection %#x: %w", ErrMalformed, typ, err)
 		}
@@ -254,45 +250,40 @@ func (k *KRL) parseCertificates(data []byte) error {
 // parseCAKey parses the CA key of a certificate section. It rejects a key
 // that ssh-keygen would refuse, and a certificate used as a CA key.
 func parseCAKey(blob []byte) (ssh.PublicKey, error) {
-	r := reader{b: blob}
-	algo, err := r.string("key type")
+	r := cryptobyte.String(blob)
+	algo, err := readString(&r, "key type")
 	if err != nil {
 		return nil, fmt.Errorf("%w: CA key: %w", ErrMalformed, err)
 	}
-	if !keyAlgos[string(algo)] {
+	if _, ok := keyAlgos[string(algo)]; !ok {
 		return nil, fmt.Errorf("%w: CA key type %q", ErrUnsupported, algo)
 	}
 	pub, err := ssh.ParsePublicKey(blob)
 	if err != nil {
 		return nil, fmt.Errorf("%w: CA key: %w", ErrMalformed, err)
 	}
-	if err := checkKey(pub, rsaMinBits); err != nil {
-		if err == errNegativeRSAModulus {
-			return nil, fmt.Errorf("%w: CA %w", ErrMalformed, err)
-		}
-		return nil, fmt.Errorf("%w: CA %w", ErrUnsupported, err)
+	if err := checkKey(pub, rsaMinBits, "CA key"); err != nil {
+		return nil, err
 	}
 	return pub, nil
 }
 
-var errNegativeRSAModulus = errors.New("key: negative RSA modulus")
-
 // checkKey rejects a plain key of a type ssh-keygen does not load, and an
 // RSA key with a negative modulus or a size outside the given bounds.
-func checkKey(key ssh.PublicKey, minRSABits int) error {
-	if !keyAlgos[key.Type()] {
-		return fmt.Errorf("key type %q", key.Type())
+func checkKey(key ssh.PublicKey, minRSABits int, role string) error {
+	if _, ok := keyAlgos[key.Type()]; !ok {
+		return fmt.Errorf("%w: %s type %q", ErrUnsupported, role, key.Type())
 	}
 	if key.Type() == ssh.KeyAlgoRSA {
 		modulus := key.(ssh.CryptoPublicKey).CryptoPublicKey().(*rsa.PublicKey).N
 		// BitLen measures the absolute value. OpenSSH rejects a negative
 		// mpint even when its magnitude would pass the size check.
 		if modulus.Sign() < 0 {
-			return errNegativeRSAModulus
+			return fmt.Errorf("%w: %s: negative RSA modulus", ErrMalformed, role)
 		}
 		n := modulus.BitLen()
 		if n < minRSABits || n > rsaMaxBits {
-			return fmt.Errorf("key: RSA modulus of %d bits", n)
+			return fmt.Errorf("%w: %s: RSA modulus of %d bits", ErrUnsupported, role, n)
 		}
 	}
 	return nil
@@ -328,17 +319,17 @@ func (s *certScope) parseSerialRange(data []byte) error {
 }
 
 func (s *certScope) parseSerialBitmap(data []byte) error {
-	r := reader{b: data}
-	offset, ok := r.uint64()
-	if !ok {
+	r := cryptobyte.String(data)
+	var offset uint64
+	if !r.ReadUint64(&offset) {
 		return fmt.Errorf("%w: serial bitmap: truncated", ErrMalformed)
 	}
-	mp, err := r.string("bitmap")
+	mp, err := readString(&r, "bitmap")
 	if err != nil {
 		return fmt.Errorf("%w: serial bitmap: %w", ErrMalformed, err)
 	}
-	if r.len() > 0 {
-		return fmt.Errorf("%w: serial bitmap: %d bytes of trailing data", ErrMalformed, r.len())
+	if !r.Empty() {
+		return fmt.Errorf("%w: serial bitmap: %d bytes of trailing data", ErrMalformed, len(r))
 	}
 	if len(mp) > 0 && mp[0]&0x80 != 0 {
 		return fmt.Errorf("%w: serial bitmap is negative", ErrMalformed)
@@ -368,9 +359,9 @@ func (s *certScope) parseSerialBitmap(data []byte) error {
 }
 
 func (s *certScope) parseKeyIDs(data []byte) error {
-	r := reader{b: data}
-	for r.len() > 0 {
-		id, err := r.cstring("key ID")
+	r := cryptobyte.String(data)
+	for !r.Empty() {
+		id, err := readCString(&r, "key ID")
 		if err != nil {
 			return fmt.Errorf("%w: key ID subsection: %w", ErrMalformed, err)
 		}
@@ -382,63 +373,28 @@ func (s *certScope) parseKeyIDs(data []byte) error {
 	return nil
 }
 
-// reader reads SSH wire types from b. Every read checks the length
-// against what remains before slicing.
-type reader struct{ b []byte }
-
-func (r *reader) len() int { return len(r.b) }
-
-func (r *reader) byte() (byte, bool) {
-	if len(r.b) < 1 {
-		return 0, false
+// readString reads an SSH uint32-length-prefixed field. Its result aliases r.
+func readString(r *cryptobyte.String, field string) ([]byte, error) {
+	var n uint32
+	if !r.ReadUint32(&n) {
+		return nil, fmt.Errorf("%s length truncated", field)
 	}
-	v := r.b[0]
-	r.b = r.b[1:]
-	return v, true
+	var b []byte
+	if uint64(n) > uint64(len(*r)) || !r.ReadBytes(&b, int(n)) {
+		return nil, fmt.Errorf("%s length %d exceeds remaining %d", field, n, len(*r))
+	}
+	return b, nil
 }
 
-func (r *reader) uint32() (uint32, bool) {
-	if len(r.b) < 4 {
-		return 0, false
-	}
-	v := binary.BigEndian.Uint32(r.b)
-	r.b = r.b[4:]
-	return v, true
-}
-
-func (r *reader) uint64() (uint64, bool) {
-	if len(r.b) < 8 {
-		return 0, false
-	}
-	v := binary.BigEndian.Uint64(r.b)
-	r.b = r.b[8:]
-	return v, true
-}
-
-// string reads a length-prefixed string. The result aliases r's buffer.
-func (r *reader) string(what string) ([]byte, error) {
-	n, ok := r.uint32()
-	if !ok {
-		return nil, fmt.Errorf("%s length truncated", what)
-	}
-	if uint64(n) > uint64(len(r.b)) {
-		return nil, fmt.Errorf("%s length %d exceeds remaining %d", what, n, len(r.b))
-	}
-	v := r.b[:n]
-	r.b = r.b[n:]
-	return v, nil
-}
-
-// cstring reads an SSH string used as a C string by OpenSSH. A single
-// trailing NUL terminates the value; any earlier NUL is malformed.
-func (r *reader) cstring(what string) ([]byte, error) {
-	b, err := r.string(what)
+// readCString accepts an optional final NUL in an OpenSSH text field.
+func readCString(r *cryptobyte.String, field string) ([]byte, error) {
+	b, err := readString(r, field)
 	if err != nil {
 		return nil, err
 	}
 	b = bytes.TrimSuffix(b, []byte{0})
 	if bytes.IndexByte(b, 0) >= 0 {
-		return nil, fmt.Errorf("%s contains NUL", what)
+		return nil, fmt.Errorf("%s contains NUL", field)
 	}
 	return b, nil
 }
