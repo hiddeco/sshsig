@@ -1,7 +1,6 @@
 # sshsig
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/hiddeco/sshsig.svg)][godoc]
-[![Go Report Card](https://goreportcard.com/badge/github.com/hiddeco/sshsig)][goreport]
 
 This Go library implements the [`SSHSIG` wire protocol][sshsig-protocol], and
 can be used to sign and verify messages using SSH keys.
@@ -39,4 +38,3 @@ which this library has borrowed ideas:
 [go-sshsig]: https://github.com/paultag/go-sshsig/tree/a684343203bd83859fbe5783fc976948b4413010
 [rekor-ssh]: https://github.com/sigstore/rekor/tree/v1.0.1/pkg/pki/ssh
 [godoc]: https://pkg.go.dev/github.com/hiddeco/sshsig
-[goreport]: https://goreportcard.com/report/github.com/hiddeco/sshsig
