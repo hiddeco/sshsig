@@ -230,7 +230,7 @@ func TestVerifyFromOpenSSH(t *testing.T) {
 
 				// Different algorithm.
 				err = sshsig.Verify(bytes.NewReader(testMessage), sig, pub, oppositeAlgorithm(algo), testNamespace)
-				assert.Error(t, err)
+				assert.ErrorIs(t, err, sshsig.ErrHashAlgorithmMismatch)
 
 				// Different namespace.
 				err = sshsig.Verify(bytes.NewReader(testMessage), sig, pub, sig.HashAlgorithm, "other")
@@ -238,7 +238,7 @@ func TestVerifyFromOpenSSH(t *testing.T) {
 
 				// Different data.
 				err = sshsig.Verify(bytes.NewReader([]byte("other")), sig, pub, sig.HashAlgorithm, testNamespace)
-				assert.Error(t, err)
+				assert.ErrorIs(t, err, sshsig.ErrSignatureMismatch)
 			})
 		}
 	}

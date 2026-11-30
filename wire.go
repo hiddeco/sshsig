@@ -13,6 +13,8 @@ var (
 	ErrUnsupportedSignatureVersion = errors.New("unsupported signature version")
 	// ErrInvalidMagicPreamble is returned when the magic preamble is invalid.
 	ErrInvalidMagicPreamble = errors.New("invalid magic preamble")
+	// ErrMalformedSignature is returned when a Signature is incomplete.
+	ErrMalformedSignature = errors.New("malformed signature")
 )
 
 // sigVersion is the supported version of the SSH signature format.

@@ -89,8 +89,10 @@ func TestVerify_WithoutNamespace(t *testing.T) {
 
 	// Verify the namespace-less signature.
 	err = Verify(bytes.NewReader(testMessage), &Signature{
-		PublicKey: signer.PublicKey(),
-		Signature: sig,
+		Version:       sigVersion,
+		PublicKey:     signer.PublicKey(),
+		HashAlgorithm: algo,
+		Signature:     sig,
 	}, signer.PublicKey(), algo, sd.Namespace)
 	assert.NoError(t, err)
 }

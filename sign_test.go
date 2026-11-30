@@ -162,11 +162,11 @@ requires intent.`)
 
 				// Verify against other message (should fail).
 				err = sshsig.Verify(bytes.NewReader([]byte("faulty")), sig, pub, algo, testNamespace)
-				assert.Error(t, err)
+				assert.ErrorIs(t, err, sshsig.ErrSignatureMismatch)
 				assert.NotErrorIs(t, err, sshsig.ErrPublicKeyMismatch)
 
 				// Verify against other hash algorithm (should fail).
-				assert.Error(t, sshsig.Verify(bytes.NewReader(testMessage), sig, pub, oppositeAlgorithm(algo), testNamespace))
+				assert.ErrorIs(t, sshsig.Verify(bytes.NewReader(testMessage), sig, pub, oppositeAlgorithm(algo), testNamespace), sshsig.ErrHashAlgorithmMismatch)
 
 				// Generate a second key to verify (and fail) with.
 				cOtherPub, _, err := key.generate()
@@ -181,8 +181,8 @@ requires intent.`)
 				assert.ErrorIs(t, sshsig.Verify(bytes.NewReader(testMessage), sig, otherPub, algo, testNamespace), sshsig.ErrPublicKeyMismatch)
 
 				// Verify against other namespace (should fail).
-				oterNamespace := "faulty"
-				assert.Error(t, sshsig.Verify(bytes.NewReader(testMessage), sig, otherPub, algo, oterNamespace))
+				otherNamespace := "faulty"
+				assert.ErrorIs(t, sshsig.Verify(bytes.NewReader(testMessage), sig, pub, algo, otherNamespace), sshsig.ErrNamespaceMismatch)
 			})
 		}
 	}
