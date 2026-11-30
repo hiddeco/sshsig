@@ -36,6 +36,13 @@ func TestParseSignature(t *testing.T) {
 		}
 	})
 
+	t.Run("invalid wire data", func(t *testing.T) {
+		got, err := ParseSignature(append(magicPreamble[:], 0x00))
+		assert.ErrorIs(t, err, ErrMalformedSignature)
+		assert.NotErrorIs(t, err, ErrInvalidMagicPreamble)
+		assert.Nil(t, got)
+	})
+
 	t.Run("invalid blob data", func(t *testing.T) {
 		got, err := ParseSignature(blob{}.Marshal())
 		assert.ErrorIs(t, err, ErrUnsupportedSignatureVersion)
@@ -48,17 +55,19 @@ func TestParseSignature(t *testing.T) {
 			Signature:     "invalid",
 			HashAlgorithm: HashSHA256.String(),
 		}.Marshal())
-		assert.ErrorContains(t, err, "ssh: unmarshal error for field Format of type Signature")
+		assert.ErrorIs(t, err, ErrMalformedSignature)
+		assert.ErrorContains(t, err, "malformed signature: signature: ")
 		assert.Nil(t, got)
 	})
 
-	t.Run("invalid private key", func(t *testing.T) {
+	t.Run("invalid public key", func(t *testing.T) {
 		got, err := ParseSignature(blob{
 			Version:       sigVersion,
 			Signature:     string(ssh.Marshal(&ssh.Signature{})),
 			HashAlgorithm: HashSHA256.String(),
 		}.Marshal())
-		assert.ErrorContains(t, err, "ssh: short read")
+		assert.ErrorIs(t, err, ErrMalformedSignature)
+		assert.ErrorContains(t, err, "malformed signature: public key: ")
 		assert.Nil(t, got)
 	})
 

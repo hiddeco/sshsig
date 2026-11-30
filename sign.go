@@ -47,7 +47,19 @@ func (s Signature) Marshal() []byte {
 }
 
 // ParseSignature parses a signature in SSH wire format into a Signature.
-// It returns an error if the signature is invalid.
+// It checks the signature against the requirements of the protocol, but does
+// not verify it: use Verify for that.
+//
+// ParseSignature returns an error wrapping:
+//   - ErrMalformedSignature if b cannot be decoded, or has trailing data.
+//   - ErrInvalidMagicPreamble, together with ErrMalformedSignature, if b does
+//     not start with the magic preamble "SSHSIG".
+//   - ErrUnsupportedSignatureVersion if the version is not supported.
+//   - ErrUnsupportedHashAlgorithm if the hash algorithm is not supported.
+//   - ErrUnsupportedKeyType if the key is a DSA key or certificate.
+//   - ErrUnsupportedSignatureFormat if the signature algorithm is not
+//     allowed for the key, e.g. "ssh-rsa" (SHA-1) for an RSA key, or does
+//     not match the key type.
 func ParseSignature(b []byte) (*Signature, error) {
 	// Like OpenSSH, check the magic preamble before decoding anything else, so
 	// any input that does not start with it is reported as such.
@@ -57,7 +69,7 @@ func ParseSignature(b []byte) (*Signature, error) {
 
 	var sig blob
 	if err := ssh.Unmarshal(b, &sig); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrMalformedSignature, err)
 	}
 	if err := sig.Validate(); err != nil {
 		return nil, err
@@ -65,7 +77,7 @@ func ParseSignature(b []byte) (*Signature, error) {
 
 	sshSig := ssh.Signature{}
 	if err := ssh.Unmarshal([]byte(sig.Signature), &sshSig); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: signature: %w", ErrMalformedSignature, err)
 	}
 
 	if err := checkKeyType([]byte(sig.PublicKey)); err != nil {
@@ -73,7 +85,7 @@ func ParseSignature(b []byte) (*Signature, error) {
 	}
 	pub, err := ssh.ParsePublicKey([]byte(sig.PublicKey))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: public key: %w", ErrMalformedSignature, err)
 	}
 
 	if err := checkSignature(pub, &sshSig); err != nil {
