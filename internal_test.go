@@ -2,9 +2,12 @@ package sshsig
 
 import (
 	"bytes"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"net"
@@ -322,6 +325,12 @@ func TestSign_SignerMisbehaves(t *testing.T) {
 		assert.Nil(t, got)
 	})
 
+	t.Run("trailing data", func(t *testing.T) {
+		got, err := Sign(bytes.NewReader(testMessage), restSigner{signer}, HashSHA512, "file")
+		assert.ErrorIs(t, err, ErrMalformedSignature)
+		assert.Nil(t, got)
+	})
+
 	t.Run("signature of another type", func(t *testing.T) {
 		got, err := Sign(bytes.NewReader(testMessage), formatSigner{signer, ssh.KeyAlgoRSA}, HashSHA512, "file")
 		assert.ErrorIs(t, err, ErrUnsupportedSignatureFormat)
@@ -464,6 +473,20 @@ func (nilSigner) Sign(io.Reader, []byte) (*ssh.Signature, error) {
 	return nil, nil
 }
 
+// restSigner is a signer that appends data after its signatures.
+type restSigner struct {
+	ssh.Signer
+}
+
+func (s restSigner) Sign(rand io.Reader, data []byte) (*ssh.Signature, error) {
+	sig, err := s.Signer.Sign(rand, data)
+	if err != nil {
+		return nil, err
+	}
+	sig.Rest = []byte{0x00}
+	return sig, nil
+}
+
 // formatSigner is a signer that labels its signatures with format.
 type formatSigner struct {
 	ssh.Signer
@@ -487,4 +510,144 @@ type unreadable struct {
 func (r unreadable) Read([]byte) (int, error) {
 	r.t.Error("unexpected read of message")
 	return 0, io.EOF
+}
+
+func TestVerify_SecurityKey(t *testing.T) {
+	testMessage := []byte("I'm not dead yet!")
+	testNamespace := "file"
+	application := "ssh:"
+
+	edPub, edPriv, err := ed25519.GenerateKey(rand.Reader)
+	assert.NoError(t, err)
+	pub := newSKEd25519PublicKey(t, edPub, application)
+
+	// sign mimics a security key, which signs the digests of the application
+	// and data together with its flags and counter.
+	sign := func(pub ssh.PublicKey) *Signature {
+		h, err := HashSHA512.New()
+		assert.NoError(t, err)
+		h.Write(testMessage)
+		sd := signedData{
+			Namespace:     testNamespace,
+			HashAlgorithm: HashSHA512.String(),
+			Hash:          string(h.Sum(nil)),
+		}.Marshal()
+
+		appDigest := sha256.Sum256([]byte(application))
+		dataDigest := sha256.Sum256(sd)
+		fields := ssh.Marshal(struct {
+			Flags   byte
+			Counter uint32
+		}{0x01, 42})
+		signed := append(append(appDigest[:], fields...), dataDigest[:]...)
+
+		return &Signature{
+			Version:       sigVersion,
+			PublicKey:     pub,
+			Namespace:     testNamespace,
+			HashAlgorithm: HashSHA512,
+			Signature: &ssh.Signature{
+				Format: ssh.KeyAlgoSKED25519,
+				Blob:   ed25519.Sign(edPriv, signed),
+				Rest:   fields,
+			},
+		}
+	}
+
+	for _, tt := range []struct {
+		name string
+		pub  ssh.PublicKey
+	}{
+		{"sk-ed25519", pub},
+		{"sk-ed25519 certificate", newCert(t, pub)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			sig := sign(tt.pub)
+			assert.NoError(t, Verify(bytes.NewReader(testMessage), sig, tt.pub, HashSHA512, testNamespace))
+
+			got, err := ParseSignature(sig.Marshal())
+			assert.NoError(t, err)
+			assert.NoError(t, Verify(bytes.NewReader(testMessage), got, tt.pub, HashSHA512, testNamespace))
+		})
+	}
+}
+
+func Test_checkSignature_trailingData(t *testing.T) {
+	edPub, _, err := ed25519.GenerateKey(rand.Reader)
+	assert.NoError(t, err)
+	ed, err := ssh.NewPublicKey(edPub)
+	assert.NoError(t, err)
+	skEd := newSKEd25519PublicKey(t, edPub, "ssh:")
+
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	assert.NoError(t, err)
+	skEC := newSKECDSAPublicKey(t, &ecKey.PublicKey, "ssh:")
+
+	skFields := []byte{0x01, 0x00, 0x00, 0x00, 0x2a}
+	sig := func(pub ssh.PublicKey, rest []byte) *ssh.Signature {
+		format := pub.Type()
+		if cert, ok := pub.(*ssh.Certificate); ok {
+			format = cert.Key.Type()
+		}
+		return &ssh.Signature{Format: format, Rest: rest}
+	}
+	edCert, skEdCert, skECCert := newCert(t, ed), newCert(t, skEd), newCert(t, skEC)
+
+	tests := []struct {
+		name string
+		pub  ssh.PublicKey
+		sig  *ssh.Signature
+		err  error
+	}{
+		{"no trailing data", ed, sig(ed, nil), nil},
+		{"ed25519 with trailing data", ed, sig(ed, skFields), ErrMalformedSignature},
+		{"ed25519 certificate with trailing data", edCert, sig(edCert, skFields), ErrMalformedSignature},
+		{"sk-ed25519 with flags and counter", skEd, sig(skEd, skFields), nil},
+		{"sk-ecdsa-p256 with flags and counter", skEC, sig(skEC, skFields), nil},
+		{"sk-ed25519 certificate with flags and counter", skEdCert, sig(skEdCert, skFields), nil},
+		{"sk-ecdsa-p256 certificate with flags and counter", skECCert, sig(skECCert, skFields), nil},
+		{"sk-ed25519 without flags and counter", skEd, sig(skEd, nil), ErrMalformedSignature},
+		{"sk-ed25519 with trailing data", skEd, sig(skEd, append(skFields, 0xff)), ErrMalformedSignature},
+		{"sk-ecdsa-p256 certificate with trailing data", skECCert, sig(skECCert, append(skFields, 0xff)), ErrMalformedSignature},
+		// A webauthn signature carries more data after the signature, but is
+		// not supported by golang.org/x/crypto/ssh.
+		{"sk-ecdsa-p256 webauthn", skEC, &ssh.Signature{Format: "webauthn-sk-ecdsa-sha2-nistp256@openssh.com", Rest: append(skFields, 0xff)}, ErrUnsupportedSignatureFormat},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertErrorIs(t, checkSignature(tt.pub, tt.sig), tt.err)
+		})
+	}
+}
+
+// Security key public keys cannot be created from a crypto.PublicKey, so the
+// helpers below parse them from their wire format instead.
+
+// newSKEd25519PublicKey returns the sk-ed25519 public key for pub.
+func newSKEd25519PublicKey(t *testing.T, pub ed25519.PublicKey, application string) ssh.PublicKey {
+	t.Helper()
+
+	k, err := ssh.ParsePublicKey(ssh.Marshal(struct {
+		Name        string
+		KeyBytes    []byte
+		Application string
+	}{ssh.KeyAlgoSKED25519, pub, application}))
+	assert.NoError(t, err)
+	return k
+}
+
+// newSKECDSAPublicKey returns the sk-ecdsa-p256 public key for pub.
+func newSKECDSAPublicKey(t *testing.T, pub *ecdsa.PublicKey, application string) ssh.PublicKey {
+	t.Helper()
+
+	ecdhPub, err := pub.ECDH()
+	assert.NoError(t, err)
+	k, err := ssh.ParsePublicKey(ssh.Marshal(struct {
+		Name        string
+		ID          string
+		Key         []byte
+		Application string
+	}{ssh.KeyAlgoSKECDSA256, "nistp256", ecdhPub.Bytes(), application}))
+	assert.NoError(t, err)
+	return k
 }

@@ -243,3 +243,44 @@ func newCertSigner(t *testing.T, signer, ca ssh.Signer, principal string) ssh.Si
 	assert.NoError(t, err)
 	return certSigner
 }
+
+func TestSignVerify_TrailingSignatureData(t *testing.T) {
+	testMessage := []byte("Nobody expects the Spanish Inquisition!")
+
+	keyTypes := []struct {
+		name     string
+		generate func() (crypto.Signer, error)
+	}{
+		{"ed25519", func() (crypto.Signer, error) {
+			_, pk, err := ed25519.GenerateKey(rand.Reader)
+			return pk, err
+		}},
+		{"ecdsa-p256", func() (crypto.Signer, error) {
+			return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		}},
+	}
+
+	for _, key := range keyTypes {
+		t.Run(key.name, func(t *testing.T) {
+			cSigner, err := key.generate()
+			assert.NoError(t, err)
+			signer, err := ssh.NewSignerFromSigner(cSigner)
+			assert.NoError(t, err)
+
+			sig, err := sshsig.Sign(bytes.NewReader(testMessage), signer, sshsig.HashSHA512, "file")
+			assert.NoError(t, err)
+			assert.NoError(t, sshsig.Verify(bytes.NewReader(testMessage), sig, signer.PublicKey(), sshsig.HashSHA512, "file"))
+
+			// Append junk to the signature field, which a key type without
+			// trailing signature data must reject.
+			sig.Signature.Rest = []byte("junk")
+
+			got, err := sshsig.ParseSignature(sig.Marshal())
+			assert.ErrorIs(t, err, sshsig.ErrMalformedSignature)
+			assert.Nil(t, got)
+
+			err = sshsig.Verify(bytes.NewReader(testMessage), sig, signer.PublicKey(), sshsig.HashSHA512, "file")
+			assert.ErrorIs(t, err, sshsig.ErrMalformedSignature)
+		})
+	}
+}

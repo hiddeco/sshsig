@@ -32,7 +32,8 @@ var (
 // made with the key pub, the hash algorithm h and the namespace.
 //
 // Verify returns an error wrapping:
-//   - ErrMalformedSignature if sig, sig.PublicKey or sig.Signature is nil.
+//   - ErrMalformedSignature if sig, sig.PublicKey or sig.Signature is nil,
+//     or the encoding of sig.PublicKey or sig.Signature is invalid.
 //   - ErrUnsupportedSignatureVersion if sig.Version is not supported.
 //   - ErrPublicKeyMismatch if pub is nil or does not equal sig.PublicKey.
 //   - ErrNamespaceMismatch if namespace does not equal sig.Namespace.

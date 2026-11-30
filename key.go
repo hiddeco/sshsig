@@ -7,6 +7,10 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+// skFieldsLen is the length of the flags (1 byte) and counter (4 bytes) of
+// the authenticator in the signature of a security key.
+const skFieldsLen = 5
+
 // ErrUnsupportedSignatureFormat is returned when the signature algorithm is
 // not allowed for the public key, e.g. "ssh-rsa" (SHA-1) for an RSA key, or
 // does not match the key type.
@@ -37,6 +41,19 @@ func checkSignatureForType(keyType string, sig *ssh.Signature) error {
 		// For any other key, the signature algorithm is the key type.
 		if sig.Format != keyType {
 			return fmt.Errorf("%w %q for %q key: expected %q", ErrUnsupportedSignatureFormat, sig.Format, keyType, keyType)
+		}
+	}
+
+	switch keyType {
+	case ssh.KeyAlgoSKED25519, ssh.KeyAlgoSKECDSA256:
+		// Security keys carry the flags and counter of the authenticator
+		// after the signature, which the public key verifies.
+		if len(sig.Rest) != skFieldsLen {
+			return fmt.Errorf("%w: %d bytes of security key data for %q key: expected %d", ErrMalformedSignature, len(sig.Rest), keyType, skFieldsLen)
+		}
+	default:
+		if len(sig.Rest) > 0 {
+			return fmt.Errorf("%w: %d trailing bytes for %q key", ErrMalformedSignature, len(sig.Rest), keyType)
 		}
 	}
 	return nil

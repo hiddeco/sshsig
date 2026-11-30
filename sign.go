@@ -103,7 +103,8 @@ func ParseSignature(b []byte) (*Signature, error) {
 //
 // Sign returns an error wrapping ErrUnsupportedSignatureFormat if the signer
 // returns a signature with an algorithm the protocol does not allow for the
-// key, e.g. an SSH agent signing with "ssh-rsa".
+// key, e.g. an SSH agent signing with "ssh-rsa", and an error wrapping
+// ErrMalformedSignature if the signature has trailing data.
 //
 // The returned Signature holds the signature over the hash of the message and
 // the metadata needed to verify it, but not the message itself.
