@@ -23,7 +23,7 @@ func TestUnarmor(t *testing.T) {
 
 	t.Run("invalid PEM data", func(t *testing.T) {
 		got, err := sshsig.Unarmor([]byte("-----BEGIN " + sshsig.PEMType + "-----\n-----END " + sshsig.PEMType + "-----\n"))
-		assert.ErrorContains(t, err, "ssh: parse error in message")
+		assert.ErrorIs(t, err, sshsig.ErrInvalidMagicPreamble)
 		assert.Nil(t, got)
 	})
 }

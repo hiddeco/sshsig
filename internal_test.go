@@ -19,6 +19,20 @@ import (
 // exposed through the public API, but are still important to test.
 
 func TestParseSignature(t *testing.T) {
+	t.Run("not a signature", func(t *testing.T) {
+		for name, b := range map[string][]byte{
+			"empty":      nil,
+			"text":       []byte("hello"),
+			"public key": ssh.Marshal(struct{ Name string }{ssh.KeyAlgoED25519}),
+			"magic only": []byte("SSHSI"),
+		} {
+			got, err := ParseSignature(b)
+			assert.ErrorIs(t, err, ErrInvalidMagicPreamble, name)
+			assert.ErrorIs(t, err, ErrMalformedSignature, name)
+			assert.Nil(t, got, name)
+		}
+	})
+
 	t.Run("invalid blob data", func(t *testing.T) {
 		got, err := ParseSignature(blob{}.Marshal())
 		assert.ErrorIs(t, err, ErrUnsupportedSignatureVersion)

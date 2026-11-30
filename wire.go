@@ -11,10 +11,12 @@ var (
 	// ErrUnsupportedSignatureVersion is returned when the signature version is
 	// not supported.
 	ErrUnsupportedSignatureVersion = errors.New("unsupported signature version")
-	// ErrInvalidMagicPreamble is returned when the magic preamble is invalid.
+	// ErrInvalidMagicPreamble is returned when the magic preamble is not
+	// "SSHSIG".
 	ErrInvalidMagicPreamble = errors.New("invalid magic preamble")
 	// ErrMalformedSignature is returned when a Signature is incomplete, or its
-	// public key cannot be parsed.
+	// public key cannot be parsed. It is also returned, together with
+	// ErrInvalidMagicPreamble, when the magic preamble is not "SSHSIG".
 	ErrMalformedSignature = errors.New("malformed signature")
 )
 
@@ -59,11 +61,11 @@ type blob struct {
 // Validate returns an error if the blob is invalid. This does not check the
 // signature itself.
 func (b blob) Validate() error {
+	if b.MagicPreamble != magicPreamble {
+		return fmt.Errorf("%w: %w %q: expected %q", ErrMalformedSignature, ErrInvalidMagicPreamble, b.MagicPreamble, magicPreamble)
+	}
 	if b.Version != sigVersion {
 		return fmt.Errorf("%w %d: expected %d", ErrUnsupportedSignatureVersion, b.Version, sigVersion)
-	}
-	if b.MagicPreamble != magicPreamble {
-		return fmt.Errorf("%w %q: expected %q", ErrInvalidMagicPreamble, b.MagicPreamble, magicPreamble)
 	}
 	if err := HashAlgorithm(b.HashAlgorithm).Supported(); err != nil {
 		return err

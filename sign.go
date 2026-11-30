@@ -1,6 +1,7 @@
 package sshsig
 
 import (
+	"bytes"
 	crand "crypto/rand"
 	"errors"
 	"fmt"
@@ -48,6 +49,12 @@ func (s Signature) Marshal() []byte {
 // ParseSignature parses a signature in SSH wire format into a Signature.
 // It returns an error if the signature is invalid.
 func ParseSignature(b []byte) (*Signature, error) {
+	// Like OpenSSH, check the magic preamble before decoding anything else, so
+	// any input that does not start with it is reported as such.
+	if !bytes.HasPrefix(b, magicPreamble[:]) {
+		return nil, fmt.Errorf("%w: %w", ErrMalformedSignature, ErrInvalidMagicPreamble)
+	}
+
 	var sig blob
 	if err := ssh.Unmarshal(b, &sig); err != nil {
 		return nil, err
