@@ -11,8 +11,9 @@ Compared to other implementations, this library does all the following:
 - Performs simple public key fingerprint and namespace mismatch checks in
   `Verify`. Malicious input will still fail signature verification, but this
   provides more useful error messages.
-- Properly uses `rsa-sha2-512` as signature algorithm when signing with an RSA
-  private key, as [described in the protocol][sshsig-rsa-req].
+- Properly uses `rsa-sha2-256` or `rsa-sha2-512` (matching the hash algorithm,
+  like OpenSSH) as signature algorithm when signing with an RSA private key, as
+  [described in the protocol][sshsig-rsa-req].
 - Does not accept a `Sign` operation without a `namespace` as [specified in the
   protocol][sshsig-namespace-req].
 - Allows `Verify` operations to be performed with an empty `namespace`, for

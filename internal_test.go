@@ -108,9 +108,14 @@ func TestSignatureFormat_RSA(t *testing.T) {
 	for _, s := range signers {
 		t.Run(s.name, func(t *testing.T) {
 			t.Run("Sign", func(t *testing.T) {
-				sig, err := Sign(bytes.NewReader(testMessage), s.signer, HashSHA256, testNamespace)
-				assert.NoError(t, err)
-				assert.Equal(t, ssh.KeyAlgoRSASHA512, sig.Signature.Format)
+				for h, format := range map[HashAlgorithm]string{
+					HashSHA256: ssh.KeyAlgoRSASHA256,
+					HashSHA512: ssh.KeyAlgoRSASHA512,
+				} {
+					sig, err := Sign(bytes.NewReader(testMessage), s.signer, h, testNamespace)
+					assert.NoError(t, err)
+					assert.Equal(t, format, sig.Signature.Format, h)
+				}
 			})
 
 			for _, tt := range []struct {

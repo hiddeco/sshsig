@@ -90,9 +90,9 @@ func ParseSignature(b []byte) (*Signature, error) {
 // returned.
 //
 // When the signer is an RSA key or an RSA certificate, the signature algorithm
-// is always "rsa-sha2-512", which the protocol allows with either hash
-// algorithm. The signer must then implement ssh.AlgorithmSigner, or an error
-// is returned.
+// is "rsa-sha2-256" for HashSHA256 and "rsa-sha2-512" for HashSHA512, as
+// OpenSSH does. The signer must then implement ssh.AlgorithmSigner, or an
+// error is returned.
 //
 // Sign returns an error wrapping ErrUnsupportedSignatureFormat if the signer
 // returns a signature with an algorithm the protocol does not allow for the
@@ -138,10 +138,12 @@ func SignWithRand(m, rand io.Reader, signer ssh.Signer, h HashAlgorithm, namespa
 	switch keyType {
 	case ssh.KeyAlgoRSA:
 		// For RSA signatures, the signature algorithm must be "rsa-sha2-512" or
-		// "rsa-sha2-256". We use the same "rsa-sha2-512" default as OpenSSH.
+		// "rsa-sha2-256". Like OpenSSH, we match it to the hash algorithm.
 		// xref: https://github.com/openssh/openssh-portable/blob/V_9_2_P1/PROTOCOL.sshsig#L69-L72
-		// xref: https://github.com/openssh/openssh-portable/blob/V_9_2_P1/ssh-keygen.c#L1804-L1805
 		algo := ssh.KeyAlgoRSASHA512
+		if h == HashSHA256 {
+			algo = ssh.KeyAlgoRSASHA256
+		}
 
 		// ssh.Signer does not require ssh.AlgorithmSigner, but the signers
 		// returned by golang.org/x/crypto/ssh for RSA keys implement it.

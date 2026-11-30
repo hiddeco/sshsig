@@ -177,9 +177,13 @@ requires intent.`)
 				sig, err := sshsig.Sign(bytes.NewReader(testMessage), signer, algo, testNamespace)
 				assert.NoError(t, err)
 
-				// Confirm signature algorithm overwrite for RSA.
+				// Confirm the signature algorithm matches the hash for RSA.
 				if pub.Type() == ssh.KeyAlgoRSA {
-					assert.Equal(t, sig.Signature.Format, ssh.KeyAlgoRSASHA512)
+					want := ssh.KeyAlgoRSASHA512
+					if algo == sshsig.HashSHA256 {
+						want = ssh.KeyAlgoRSASHA256
+					}
+					assert.Equal(t, want, sig.Signature.Format)
 				} else {
 					assert.Equal(t, sig.Signature.Format, pub.Type())
 				}
