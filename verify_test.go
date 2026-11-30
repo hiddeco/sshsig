@@ -63,7 +63,7 @@ func TestVerify(t *testing.T) {
 			Version:       1,
 			PublicKey:     pub,
 			HashAlgorithm: sshsig.HashSHA256,
-			Signature:     &ssh.Signature{},
+			Signature:     &ssh.Signature{Format: ssh.KeyAlgoED25519},
 		}, pub, sshsig.HashSHA256, "")
 		assert.ErrorIs(t, err, mockErr)
 	})

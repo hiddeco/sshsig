@@ -39,6 +39,9 @@ var (
 //   - ErrUnsupportedHashAlgorithm or ErrUnavailableHashAlgorithm if h cannot
 //     be used.
 //   - ErrHashAlgorithmMismatch if h does not equal sig.HashAlgorithm.
+//   - ErrUnsupportedSignatureFormat if the signature algorithm is not
+//     allowed for the key, e.g. "ssh-rsa" (SHA-1) for an RSA key, or does
+//     not match the key type.
 //   - ErrSignatureMismatch if the signature does not match the message.
 //
 // Any other error is returned while reading m.
@@ -84,6 +87,10 @@ func Verify(m io.Reader, sig *Signature, pub ssh.PublicKey, h HashAlgorithm, nam
 	}
 	if h != sig.HashAlgorithm {
 		return fmt.Errorf("%w: signature uses %q: expected %q", ErrHashAlgorithmMismatch, sig.HashAlgorithm, h)
+	}
+
+	if err := checkSignature(sig.PublicKey, sig.Signature); err != nil {
+		return err
 	}
 
 	if _, err := io.Copy(hf, m); err != nil {

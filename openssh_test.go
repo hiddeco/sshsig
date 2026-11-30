@@ -148,6 +148,63 @@ func TestSignToOpenSSH(t *testing.T) {
 	}
 }
 
+func TestSignCertificateToOpenSSH(t *testing.T) {
+	if _, err := exec.LookPath("ssh-keygen"); err != nil {
+		t.Skip("skipping: missing ssh-keygen in PATH")
+	}
+
+	var (
+		testNamespace = "file"
+		testMessage   = []byte("Always look on the bright side of life.")
+	)
+
+	for _, algo := range sshsig.SupportedHashAlgorithms() {
+		t.Run(fmt.Sprintf("rsa-cert-%s", algo), func(t *testing.T) {
+			// Make test go brrrr...
+			t.Parallel()
+
+			// Temporary directory used as working directory for ssh-keygen.
+			tmp := t.TempDir()
+
+			// Load the RSA private key, and certify it with the CA.
+			signer, err := ssh.ParsePrivateKey([]byte(rsaPrivateKey))
+			assert.NoError(t, err)
+			ca, err := ssh.ParsePrivateKey([]byte(ed25519PrivateKey))
+			assert.NoError(t, err)
+			id := "sshsig@example.com"
+			certSigner := newCertSigner(t, signer, ca, id)
+
+			// Sign a message.
+			sig, err := sshsig.Sign(bytes.NewReader(testMessage), certSigner, algo, testNamespace)
+			assert.NoError(t, err)
+
+			// Write the PEM to a file.
+			sigFile := filepath.Join(tmp, "sig")
+			assert.NoError(t, os.WriteFile(sigFile, sshsig.Armor(sig), 0o600))
+
+			// Construct allowed_signers file trusting the CA.
+			allowedSigners := fmt.Sprintf("%s cert-authority %s", id, strings.TrimSpace(string(ssh.MarshalAuthorizedKey(ca.PublicKey()))))
+			allowedSignersFile := filepath.Join(tmp, "allowed_signers")
+			assert.NoError(t, os.WriteFile(allowedSignersFile, []byte(allowedSigners), 0o600))
+
+			// Check the signature.
+			_, err = execOpenSSH(t, tmp, bytes.NewReader(testMessage), "-Y", "check-novalidate",
+				"-n", testNamespace, "-s", sigFile)
+			assert.NoError(t, err)
+
+			// Verify the signature.
+			_, err = execOpenSSH(t, tmp, bytes.NewReader(testMessage), "-Y", "verify", "-f", allowedSignersFile,
+				"-I", id, "-n", testNamespace, "-s", sigFile)
+			assert.NoError(t, err)
+
+			// Different namespace.
+			out, err := execOpenSSH(t, tmp, bytes.NewReader(testMessage), "-Y", "verify", "-f", allowedSignersFile,
+				"-I", id, "-n", "other", "-s", sigFile)
+			assert.Error(t, err, out)
+		})
+	}
+}
+
 func TestVerifyFromOpenSSH(t *testing.T) {
 	if _, err := exec.LookPath("ssh-keygen"); err != nil {
 		t.Skip("skipping: missing ssh-keygen in PATH")

@@ -66,11 +66,8 @@ func ParseSignature(b []byte) (*Signature, error) {
 		return nil, err
 	}
 
-	// For RSA signatures, the signature algorithm must be "rsa-sha2-512" or
-	// "rsa-sha2-256".
-	// xref: https://github.com/openssh/openssh-portable/blob/V_9_2_P1/PROTOCOL.sshsig#L69-L72
-	if pub.Type() == ssh.KeyAlgoRSA && sshSig.Format != ssh.KeyAlgoRSASHA256 && sshSig.Format != ssh.KeyAlgoRSASHA512 {
-		return nil, fmt.Errorf("invalid signature format %q: expected %q or %q", sshSig.Format, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512)
+	if err := checkSignature(pub, &sshSig); err != nil {
+		return nil, err
 	}
 
 	return &Signature{
@@ -92,9 +89,14 @@ func ParseSignature(b []byte) (*Signature, error) {
 // in another. The namespace must not be empty, or ErrMissingNamespace will be
 // returned.
 //
-// When the signer is an RSA key, the signature algorithm is always
-// "rsa-sha2-512", which the protocol allows with either hash algorithm. The
-// signer must then implement ssh.AlgorithmSigner, or an error is returned.
+// When the signer is an RSA key or an RSA certificate, the signature algorithm
+// is always "rsa-sha2-512", which the protocol allows with either hash
+// algorithm. The signer must then implement ssh.AlgorithmSigner, or an error
+// is returned.
+//
+// Sign returns an error wrapping ErrUnsupportedSignatureFormat if the signer
+// returns a signature with an algorithm the protocol does not allow for the
+// key, e.g. an SSH agent signing with "ssh-rsa".
 //
 // The returned Signature holds the signature over the hash of the message and
 // the metadata needed to verify it, but not the message itself.
@@ -114,6 +116,11 @@ func SignWithRand(m, rand io.Reader, signer ssh.Signer, h HashAlgorithm, namespa
 	if err != nil {
 		return nil, err
 	}
+	pub := signer.PublicKey()
+	keyType, err := plainKeyType(pub)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := io.Copy(hf, m); err != nil {
 		return nil, err
 	}
@@ -128,7 +135,7 @@ func SignWithRand(m, rand io.Reader, signer ssh.Signer, h HashAlgorithm, namespa
 		sig *ssh.Signature
 	)
 
-	switch signer.PublicKey().Type() {
+	switch keyType {
 	case ssh.KeyAlgoRSA:
 		// For RSA signatures, the signature algorithm must be "rsa-sha2-512" or
 		// "rsa-sha2-256". We use the same "rsa-sha2-512" default as OpenSSH.
@@ -152,9 +159,18 @@ func SignWithRand(m, rand io.Reader, signer ssh.Signer, h HashAlgorithm, namespa
 		}
 	}
 
+	// The signer may not honor the requested signature algorithm, e.g. an
+	// SSH agent that does not support it.
+	if sig == nil {
+		return nil, errors.New("signer returned no signature")
+	}
+	if err := checkSignatureForType(keyType, sig); err != nil {
+		return nil, err
+	}
+
 	return &Signature{
 		Version:       sigVersion,
-		PublicKey:     signer.PublicKey(),
+		PublicKey:     pub,
 		Namespace:     namespace,
 		HashAlgorithm: h,
 		Signature:     sig,
