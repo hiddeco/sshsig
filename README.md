@@ -1,7 +1,6 @@
 # sshsig
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/openssh/sshsig.svg)][godoc]
-[![Go Report Card](https://goreportcard.com/badge/github.com/hiddeco/sshsig)][goreport]
+[![Go Reference](https://pkg.go.dev/badge/github.com/hiddeco/sshsig.svg)][godoc]
 
 This Go library implements the [`SSHSIG` wire protocol][sshsig-protocol], and
 can be used to sign and verify messages using SSH keys.
@@ -12,12 +11,16 @@ Compared to other implementations, this library does all the following:
 - Performs simple public key fingerprint and namespace mismatch checks in
   `Verify`. Malicious input will still fail signature verification, but this
   provides more useful error messages.
-- Properly uses `ssh-sha2-512` as signature algorithm when signing with an RSA
-  private key, as [described in the protocol][sshsig-rsa-req].
+- Properly uses `rsa-sha2-256` or `rsa-sha2-512` (matching the hash algorithm,
+  like OpenSSH) as signature algorithm when signing with an RSA private key, as
+  [described in the protocol][sshsig-rsa-req].
 - Does not accept a `Sign` operation without a `namespace` as [specified in the
   protocol][sshsig-namespace-req].
-- Allows `Verify` operations to be performed without a `namespace`, ensuring
-  compatibility with loose implementations.
+- Allows `Verify` operations to be performed with an empty `namespace`, for
+  compatibility with loose implementations. An empty `namespace` only matches
+  signatures created with an empty `namespace`; it does not skip the namespace
+  check.
+- Rejects DSA keys, which are no longer supported by OpenSSH.
 - Provides `Armor` and `Unarmor` functions to encode/decode the signature
   to/from an (armored) PEM format.
 
@@ -37,4 +40,3 @@ which this library has borrowed ideas:
 [go-sshsig]: https://github.com/paultag/go-sshsig/tree/a684343203bd83859fbe5783fc976948b4413010
 [rekor-ssh]: https://github.com/sigstore/rekor/tree/v1.0.1/pkg/pki/ssh
 [godoc]: https://pkg.go.dev/github.com/hiddeco/sshsig
-[goreport]: https://goreportcard.com/report/github.com/hiddeco/sshsig

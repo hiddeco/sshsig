@@ -10,6 +10,7 @@ import (
 	"crypto/rsa"
 	"errors"
 	"fmt"
+	"io"
 	"testing"
 	"testing/iotest"
 
@@ -34,10 +35,68 @@ func TestSign(t *testing.T) {
 
 	t.Run("message read error", func(t *testing.T) {
 		mockErr := errors.New("read error")
-		got, err := sshsig.Sign(iotest.ErrReader(mockErr), nil, sshsig.HashSHA256, "test")
+		_, pk, err := ed25519.GenerateKey(rand.Reader)
+		assert.NoError(t, err)
+		signer, err := ssh.NewSignerFromKey(pk)
+		assert.NoError(t, err)
+
+		got, err := sshsig.Sign(iotest.ErrReader(mockErr), signer, sshsig.HashSHA256, "test")
 		assert.ErrorIs(t, err, mockErr)
 		assert.Nil(t, got)
 	})
+
+	t.Run("RSA signer without algorithm support", func(t *testing.T) {
+		pk, err := rsa.GenerateKey(rand.Reader, 2048)
+		assert.NoError(t, err)
+		signer, err := ssh.NewSignerFromKey(pk)
+		assert.NoError(t, err)
+
+		got, err := sshsig.Sign(bytes.NewReader([]byte("message")), plainSigner{signer}, sshsig.HashSHA512, "test")
+		assert.ErrorContains(t, err, "does not support")
+		assert.Nil(t, got)
+	})
+
+	t.Run("RSA certificate", func(t *testing.T) {
+		testMessage := []byte("He's not the Messiah, he's a very naughty boy!")
+
+		pk, err := rsa.GenerateKey(rand.Reader, 1024)
+		assert.NoError(t, err)
+		signer, err := ssh.NewSignerFromKey(pk)
+		assert.NoError(t, err)
+		_, caKey, err := ed25519.GenerateKey(rand.Reader)
+		assert.NoError(t, err)
+		ca, err := ssh.NewSignerFromKey(caKey)
+		assert.NoError(t, err)
+		certSigner := newCertSigner(t, signer, ca, "sshsig@example.com")
+
+		sig, err := sshsig.Sign(bytes.NewReader(testMessage), certSigner, sshsig.HashSHA512, "file")
+		assert.NoError(t, err)
+		assert.Equal(t, ssh.KeyAlgoRSASHA512, sig.Signature.Format)
+
+		got, err := sshsig.Unarmor(sshsig.Armor(sig))
+		assert.NoError(t, err)
+		assert.Equal(t, certSigner.PublicKey().Marshal(), got.PublicKey.Marshal())
+		assert.NoError(t, sshsig.Verify(bytes.NewReader(testMessage), got, certSigner.PublicKey(), sshsig.HashSHA512, "file"))
+
+		// A certificate signature only verifies against the certificate
+		// itself, not against the certified key or the CA.
+		assert.ErrorIs(t, sshsig.Verify(bytes.NewReader(testMessage), got, signer.PublicKey(), sshsig.HashSHA512, "file"), sshsig.ErrPublicKeyMismatch)
+		assert.ErrorIs(t, sshsig.Verify(bytes.NewReader(testMessage), got, ca.PublicKey(), sshsig.HashSHA512, "file"), sshsig.ErrPublicKeyMismatch)
+	})
+}
+
+// plainSigner hides any ssh.AlgorithmSigner implementation of the wrapped
+// ssh.Signer.
+type plainSigner struct {
+	s ssh.Signer
+}
+
+func (p plainSigner) PublicKey() ssh.PublicKey {
+	return p.s.PublicKey()
+}
+
+func (p plainSigner) Sign(rand io.Reader, data []byte) (*ssh.Signature, error) {
+	return p.s.Sign(rand, data)
 }
 
 func TestSignVerify(t *testing.T) {
@@ -118,9 +177,13 @@ requires intent.`)
 				sig, err := sshsig.Sign(bytes.NewReader(testMessage), signer, algo, testNamespace)
 				assert.NoError(t, err)
 
-				// Confirm signature algorithm overwrite for RSA.
+				// Confirm the signature algorithm matches the hash for RSA.
 				if pub.Type() == ssh.KeyAlgoRSA {
-					assert.Equal(t, sig.Signature.Format, ssh.KeyAlgoRSASHA512)
+					want := ssh.KeyAlgoRSASHA512
+					if algo == sshsig.HashSHA256 {
+						want = ssh.KeyAlgoRSASHA256
+					}
+					assert.Equal(t, want, sig.Signature.Format)
 				} else {
 					assert.Equal(t, sig.Signature.Format, pub.Type())
 				}
@@ -136,11 +199,11 @@ requires intent.`)
 
 				// Verify against other message (should fail).
 				err = sshsig.Verify(bytes.NewReader([]byte("faulty")), sig, pub, algo, testNamespace)
-				assert.Error(t, err)
+				assert.ErrorIs(t, err, sshsig.ErrSignatureMismatch)
 				assert.NotErrorIs(t, err, sshsig.ErrPublicKeyMismatch)
 
 				// Verify against other hash algorithm (should fail).
-				assert.Error(t, sshsig.Verify(bytes.NewReader(testMessage), sig, pub, oppositeAlgorithm(algo), testNamespace))
+				assert.ErrorIs(t, sshsig.Verify(bytes.NewReader(testMessage), sig, pub, oppositeAlgorithm(algo), testNamespace), sshsig.ErrHashAlgorithmMismatch)
 
 				// Generate a second key to verify (and fail) with.
 				cOtherPub, _, err := key.generate()
@@ -155,9 +218,69 @@ requires intent.`)
 				assert.ErrorIs(t, sshsig.Verify(bytes.NewReader(testMessage), sig, otherPub, algo, testNamespace), sshsig.ErrPublicKeyMismatch)
 
 				// Verify against other namespace (should fail).
-				oterNamespace := "faulty"
-				assert.Error(t, sshsig.Verify(bytes.NewReader(testMessage), sig, otherPub, algo, oterNamespace))
+				otherNamespace := "faulty"
+				assert.ErrorIs(t, sshsig.Verify(bytes.NewReader(testMessage), sig, pub, algo, otherNamespace), sshsig.ErrNamespaceMismatch)
 			})
 		}
+	}
+}
+
+// newCertSigner returns a signer for a user certificate of the given signer's
+// key, valid for the given principal and signed by the given CA.
+func newCertSigner(t *testing.T, signer, ca ssh.Signer, principal string) ssh.Signer {
+	t.Helper()
+
+	cert := &ssh.Certificate{
+		Key:             signer.PublicKey(),
+		CertType:        ssh.UserCert,
+		KeyId:           principal,
+		ValidPrincipals: []string{principal},
+		ValidBefore:     ssh.CertTimeInfinity,
+	}
+	assert.NoError(t, cert.SignCert(rand.Reader, ca))
+
+	certSigner, err := ssh.NewCertSigner(cert, signer)
+	assert.NoError(t, err)
+	return certSigner
+}
+
+func TestSignVerify_TrailingSignatureData(t *testing.T) {
+	testMessage := []byte("Nobody expects the Spanish Inquisition!")
+
+	keyTypes := []struct {
+		name     string
+		generate func() (crypto.Signer, error)
+	}{
+		{"ed25519", func() (crypto.Signer, error) {
+			_, pk, err := ed25519.GenerateKey(rand.Reader)
+			return pk, err
+		}},
+		{"ecdsa-p256", func() (crypto.Signer, error) {
+			return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		}},
+	}
+
+	for _, key := range keyTypes {
+		t.Run(key.name, func(t *testing.T) {
+			cSigner, err := key.generate()
+			assert.NoError(t, err)
+			signer, err := ssh.NewSignerFromSigner(cSigner)
+			assert.NoError(t, err)
+
+			sig, err := sshsig.Sign(bytes.NewReader(testMessage), signer, sshsig.HashSHA512, "file")
+			assert.NoError(t, err)
+			assert.NoError(t, sshsig.Verify(bytes.NewReader(testMessage), sig, signer.PublicKey(), sshsig.HashSHA512, "file"))
+
+			// Append junk to the signature field, which a key type without
+			// trailing signature data must reject.
+			sig.Signature.Rest = []byte("junk")
+
+			got, err := sshsig.ParseSignature(sig.Marshal())
+			assert.ErrorIs(t, err, sshsig.ErrMalformedSignature)
+			assert.Nil(t, got)
+
+			err = sshsig.Verify(bytes.NewReader(testMessage), sig, signer.PublicKey(), sshsig.HashSHA512, "file")
+			assert.ErrorIs(t, err, sshsig.ErrMalformedSignature)
+		})
 	}
 }

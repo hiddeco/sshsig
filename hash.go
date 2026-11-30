@@ -9,7 +9,7 @@ import (
 	"slices"
 )
 
-// supportedHashAlgorithm is a map of supported hash algorithms, as defined in
+// supportedHashAlgorithms is a map of supported hash algorithms, as defined in
 // the protocol.
 // xref: https://github.com/openssh/openssh-portable/blob/V_9_2_P1/PROTOCOL.sshsig#L66-L67
 var supportedHashAlgorithms = map[HashAlgorithm]crypto.Hash{
@@ -18,11 +18,11 @@ var supportedHashAlgorithms = map[HashAlgorithm]crypto.Hash{
 }
 
 var (
-	// ErrUnsupportedHashAlgorithm is returned by Sign and Verify if the hash
-	// algorithm is not supported.
+	// ErrUnsupportedHashAlgorithm is returned when the hash algorithm is not
+	// supported by the protocol.
 	ErrUnsupportedHashAlgorithm = errors.New("unsupported hash algorithm")
-	// ErrUnavailableHashAlgorithm is returned by Sign and Verify if the hash
-	// algorithm is not available.
+	// ErrUnavailableHashAlgorithm is returned when the hash algorithm is
+	// supported, but its implementation is not linked into the binary.
 	ErrUnavailableHashAlgorithm = errors.New("unavailable hash algorithm")
 )
 
@@ -42,9 +42,7 @@ type HashAlgorithm string
 // the hash algorithm, as it also checks if the hash algorithm is available.
 func (h HashAlgorithm) Supported() error {
 	if _, ok := supportedHashAlgorithms[h]; !ok {
-		// TODO(hidde): if the number of supported hash algorithms grows, it
-		//  might be worth generating the list of supported algorithms.
-		return fmt.Errorf("%w %q: must be %q or %q", ErrUnsupportedHashAlgorithm, h.String(), HashSHA256, HashSHA512)
+		return fmt.Errorf("%w %q: must be one of %q", ErrUnsupportedHashAlgorithm, h.String(), SupportedHashAlgorithms())
 	}
 	return nil
 }
@@ -62,17 +60,25 @@ func (h HashAlgorithm) Available() error {
 	return nil
 }
 
-// Hash returns a hash.Hash for the hash algorithm. If the hash algorithm is
-// not available, it panics. The library itself ensures that the hash algorithm
-// is available before calling this function.
-func (h HashAlgorithm) Hash() hash.Hash {
-	if h == "" {
-		panic("sshsig: hash algorithm not specified")
-	}
+// New returns a new hash.Hash computing the hash algorithm. It returns the
+// error from Available if the hash algorithm cannot be used.
+func (h HashAlgorithm) New() (hash.Hash, error) {
 	if err := h.Available(); err != nil {
+		return nil, err
+	}
+	return supportedHashAlgorithms[h].New(), nil
+}
+
+// Hash returns a new hash.Hash computing the hash algorithm. It panics if the
+// hash algorithm cannot be used.
+//
+// Deprecated: Use New, which returns an error instead of panicking.
+func (h HashAlgorithm) Hash() hash.Hash {
+	hf, err := h.New()
+	if err != nil {
 		panic("sshsig: " + err.Error())
 	}
-	return supportedHashAlgorithms[h].New()
+	return hf
 }
 
 // String returns the string representation of the hash algorithm.
