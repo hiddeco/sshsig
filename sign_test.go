@@ -10,6 +10,7 @@ import (
 	"crypto/rsa"
 	"errors"
 	"fmt"
+	"io"
 	"testing"
 	"testing/iotest"
 
@@ -38,6 +39,31 @@ func TestSign(t *testing.T) {
 		assert.ErrorIs(t, err, mockErr)
 		assert.Nil(t, got)
 	})
+
+	t.Run("RSA signer without algorithm support", func(t *testing.T) {
+		pk, err := rsa.GenerateKey(rand.Reader, 2048)
+		assert.NoError(t, err)
+		signer, err := ssh.NewSignerFromKey(pk)
+		assert.NoError(t, err)
+
+		got, err := sshsig.Sign(bytes.NewReader([]byte("message")), plainSigner{signer}, sshsig.HashSHA512, "test")
+		assert.ErrorContains(t, err, "does not support")
+		assert.Nil(t, got)
+	})
+}
+
+// plainSigner hides any ssh.AlgorithmSigner implementation of the wrapped
+// ssh.Signer.
+type plainSigner struct {
+	s ssh.Signer
+}
+
+func (p plainSigner) PublicKey() ssh.PublicKey {
+	return p.s.PublicKey()
+}
+
+func (p plainSigner) Sign(rand io.Reader, data []byte) (*ssh.Signature, error) {
+	return p.s.Sign(rand, data)
 }
 
 func TestSignVerify(t *testing.T) {

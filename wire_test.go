@@ -52,8 +52,7 @@ func Test_blob_Valid(t *testing.T) {
 func Test_blob_Marshal(t *testing.T) {
 	t.Run("has magic preamble", func(t *testing.T) {
 		b := blob{
-			Version:       1,
-			MagicPreamble: magicPreamble,
+			Version: 1,
 		}
 		m := b.Marshal()
 		assert.Equal(t, magicPreamble[:], m[:6])
