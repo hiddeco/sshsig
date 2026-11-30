@@ -41,11 +41,10 @@ func Verify(m io.Reader, sig *Signature, pub ssh.PublicKey, h HashAlgorithm, nam
 		return ErrNamespaceMismatch
 	}
 
-	if err := h.Available(); err != nil {
+	hf, err := h.New()
+	if err != nil {
 		return err
 	}
-
-	hf := h.Hash()
 	if _, err := io.Copy(hf, m); err != nil {
 		return err
 	}

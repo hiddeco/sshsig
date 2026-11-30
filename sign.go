@@ -110,11 +110,10 @@ func SignWithRand(m, rand io.Reader, signer ssh.Signer, h HashAlgorithm, namespa
 		return nil, ErrMissingNamespace
 	}
 
-	if err := h.Available(); err != nil {
+	hf, err := h.New()
+	if err != nil {
 		return nil, err
 	}
-
-	hf := h.Hash()
 	if _, err := io.Copy(hf, m); err != nil {
 		return nil, err
 	}
@@ -127,7 +126,6 @@ func SignWithRand(m, rand io.Reader, signer ssh.Signer, h HashAlgorithm, namespa
 			Hash:          string(mh),
 		}
 		sig *ssh.Signature
-		err error
 	)
 
 	switch signer.PublicKey().Type() {

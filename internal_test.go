@@ -67,7 +67,8 @@ func TestVerify_WithoutNamespace(t *testing.T) {
 	// Deliberately generate a signature with an empty namespace,
 	// which is not allowed through the public API.
 	algo := HashSHA256
-	h := algo.Hash()
+	h, err := algo.New()
+	assert.NoError(t, err)
 	h.Write(testMessage)
 	mh := h.Sum(nil)
 
