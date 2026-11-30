@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"maps"
+	"slices"
 )
 
 // supportedHashAlgorithm is a map of supported hash algorithms, as defined in
@@ -78,11 +80,7 @@ func (h HashAlgorithm) String() string {
 	return string(h)
 }
 
-// SupportedHashAlgorithms returns a list of supported hash algorithms.
+// SupportedHashAlgorithms returns a sorted list of supported hash algorithms.
 func SupportedHashAlgorithms() []HashAlgorithm {
-	var algorithms []HashAlgorithm
-	for algorithm := range supportedHashAlgorithms {
-		algorithms = append(algorithms, algorithm)
-	}
-	return algorithms
+	return slices.Sorted(maps.Keys(supportedHashAlgorithms))
 }

@@ -99,9 +99,7 @@ func TestSignToOpenSSH(t *testing.T) {
 		{"rsa", rsaPublicKey, rsaPrivateKey},
 	}
 	for _, tt := range tests {
-		tt := tt
-		for _, a := range sshsig.SupportedHashAlgorithms() {
-			algo := a
+		for _, algo := range sshsig.SupportedHashAlgorithms() {
 			t.Run(fmt.Sprintf("%s-%s", tt.name, algo), func(t *testing.T) {
 				// Make test go brrrr...
 				t.Parallel()
@@ -184,9 +182,7 @@ func TestVerifyFromOpenSSH(t *testing.T) {
 		{"rsa", rsaPublicKey, rsaPrivateKey},
 	}
 	for _, tt := range tests {
-		tt := tt
-		for _, a := range sshsig.SupportedHashAlgorithms() {
-			algo := a
+		for _, algo := range sshsig.SupportedHashAlgorithms() {
 			t.Run(fmt.Sprintf("%s-%s", tt.name, algo), func(t *testing.T) {
 				if !supportsHashSelection && algo == sshsig.HashSHA256 {
 					t.Skipf("skipping: ssh-keygen %v does not allow selection of hash at sshsig signing time", sshVersion)
@@ -279,7 +275,7 @@ func execOpenSSH(t *testing.T, dir string, stdin io.Reader, args ...string) ([]b
 	t.Helper()
 	t.Logf("ssh-keygen %s", args)
 
-	cmd := exec.Command("ssh-keygen", args...)
+	cmd := exec.CommandContext(t.Context(), "ssh-keygen", args...)
 	cmd.Dir = dir
 	cmd.Stdin = stdin
 	b, err := cmd.CombinedOutput()
@@ -292,7 +288,7 @@ func execOpenSSH(t *testing.T, dir string, stdin io.Reader, args ...string) ([]b
 func getSSHVersion(t *testing.T) float64 {
 	t.Helper()
 
-	out, err := exec.Command("ssh", "-V").CombinedOutput()
+	out, err := exec.CommandContext(t.Context(), "ssh", "-V").CombinedOutput()
 	if err != nil {
 		t.Fatalf("failed to get SSH version: %s", out)
 	}
