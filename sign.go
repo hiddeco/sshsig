@@ -16,7 +16,7 @@ var ErrMissingNamespace = errors.New("missing namespace")
 // into an SSH wire format using Marshal, or into an armored (PEM) format using
 // Armor.
 //
-// Manually construction of this type is not recommended. Use ParseSignature or
+// Manual construction of this type is not recommended. Use ParseSignature or
 // Unarmor instead to retrieve a Signature from a wire or armored (PEM) format.
 type Signature struct {
 	// Version is the version of the signature format.
@@ -88,16 +88,16 @@ func ParseSignature(b []byte) (*Signature, error) {
 //
 // The purpose of the namespace value is to specify an unambiguous interpretation
 // domain for the signature, e.g. file signing. This prevents cross-protocol
-// attacks caused by signatures intended for one intended domain being accepted
+// attacks caused by signatures intended for one domain being accepted
 // in another. The namespace must not be empty, or ErrMissingNamespace will be
 // returned.
 //
-// When the signer is an RSA key, the signature algorithm will always be
-// "rsa-sha2-512". This is the same default used by OpenSSH, and is required by
-// the SSH signature wire protocol.
+// When the signer is an RSA key, the signature algorithm is always
+// "rsa-sha2-512", which the protocol allows with either hash algorithm. The
+// signer must then implement ssh.AlgorithmSigner, or an error is returned.
 //
-// Sign returns a Signature containing the signed message and metadata, or an
-// error if the signing process fails.
+// The returned Signature holds the signature over the hash of the message and
+// the metadata needed to verify it, but not the message itself.
 func Sign(m io.Reader, signer ssh.Signer, h HashAlgorithm, namespace string) (*Signature, error) {
 	return SignWithRand(m, crand.Reader, signer, h, namespace)
 }
@@ -106,7 +106,7 @@ func Sign(m io.Reader, signer ssh.Signer, h HashAlgorithm, namespace string) (*S
 // necessary random values. Most callers likely want to use Sign instead.
 func SignWithRand(m, rand io.Reader, signer ssh.Signer, h HashAlgorithm, namespace string) (*Signature, error) {
 	if namespace == "" {
-		// xref: https://github.com/openssh/openssh-portable/blob/V_9_2_P1/PROTOCOL.sshsig#LL57C13-L57C13
+		// xref: https://github.com/openssh/openssh-portable/blob/V_9_2_P1/PROTOCOL.sshsig#L57
 		return nil, ErrMissingNamespace
 	}
 
@@ -138,8 +138,8 @@ func SignWithRand(m, rand io.Reader, signer ssh.Signer, h HashAlgorithm, namespa
 		// xref: https://github.com/openssh/openssh-portable/blob/V_9_2_P1/ssh-keygen.c#L1804-L1805
 		algo := ssh.KeyAlgoRSASHA512
 
-		// This should always succeed as an SSH signer must implement the
-		// AlgorithmSigner, but we check anyway.
+		// ssh.Signer does not require ssh.AlgorithmSigner, but the signers
+		// returned by golang.org/x/crypto/ssh for RSA keys implement it.
 		as, ok := signer.(ssh.AlgorithmSigner)
 		if !ok {
 			return nil, fmt.Errorf("signer does not support non-default signature algorithm %q", algo)
