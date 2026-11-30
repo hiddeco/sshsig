@@ -100,10 +100,8 @@ requires intent.`)
 		// rsa-4096 and rsa-8192 are technically also possibilities, but take a long time to generate...
 	}
 
-	for _, a := range sshsig.SupportedHashAlgorithms() {
-		algo := a
-		for _, k := range keyTypes {
-			key := k
+	for _, algo := range sshsig.SupportedHashAlgorithms() {
+		for _, key := range keyTypes {
 			t.Run(fmt.Sprintf("%s-%s", algo, key.name), func(t *testing.T) {
 				// Make test go brrrr...
 				t.Parallel()
