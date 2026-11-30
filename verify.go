@@ -43,6 +43,7 @@ var (
 //   - ErrUnsupportedSignatureFormat if the signature algorithm is not
 //     allowed for the key, e.g. "ssh-rsa" (SHA-1) for an RSA key, or does
 //     not match the key type.
+//   - ErrUnsupportedKeyType if the key is a DSA key or certificate.
 //   - ErrSignatureMismatch if the signature does not match the message.
 //
 // Any other error is returned while reading m.

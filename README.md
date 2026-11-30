@@ -20,6 +20,7 @@ Compared to other implementations, this library does all the following:
   compatibility with loose implementations. An empty `namespace` only matches
   signatures created with an empty `namespace`; it does not skip the namespace
   check.
+- Rejects DSA keys, which are no longer supported by OpenSSH.
 - Provides `Armor` and `Unarmor` functions to encode/decode the signature
   to/from an (armored) PEM format.
 

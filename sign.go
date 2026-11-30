@@ -68,6 +68,9 @@ func ParseSignature(b []byte) (*Signature, error) {
 		return nil, err
 	}
 
+	if err := checkKeyType([]byte(sig.PublicKey)); err != nil {
+		return nil, err
+	}
 	pub, err := ssh.ParsePublicKey([]byte(sig.PublicKey))
 	if err != nil {
 		return nil, err
@@ -105,6 +108,9 @@ func ParseSignature(b []byte) (*Signature, error) {
 // returns a signature with an algorithm the protocol does not allow for the
 // key, e.g. an SSH agent signing with "ssh-rsa", and an error wrapping
 // ErrMalformedSignature if the signature has trailing data.
+//
+// Sign returns an error wrapping ErrUnsupportedKeyType for DSA keys and
+// certificates.
 //
 // The returned Signature holds the signature over the hash of the message and
 // the metadata needed to verify it, but not the message itself.
