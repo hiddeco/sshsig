@@ -6,12 +6,36 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"golang.org/x/crypto/ssh"
 )
 
-// ErrMissingNamespace is returned by Sign if the namespace value is missing.
-var ErrMissingNamespace = errors.New("missing namespace")
+var (
+	// ErrMissingNamespace is returned by Sign if the namespace value is
+	// missing.
+	ErrMissingNamespace = errors.New("missing namespace")
+
+	// ErrInvalidNamespace is returned when a namespace contains a NUL byte.
+	// It is returned by Sign, and together with ErrMalformedSignature by
+	// ParseSignature and Verify.
+	//
+	// ssh-keygen refuses such a signature as malformed, with one exception
+	// this package does not share: it ignores a single NUL byte at the end
+	// of the namespace, and so accepts e.g. a signature made in namespace
+	// "file" whose encoding names "file\x00".
+	ErrInvalidNamespace = errors.New("invalid namespace")
+)
+
+// checkNamespace returns an error wrapping ErrInvalidNamespace if namespace
+// contains a NUL byte. Code that handles the namespace as a C string would
+// read only the part before it.
+func checkNamespace(namespace string) error {
+	if strings.IndexByte(namespace, 0) >= 0 {
+		return fmt.Errorf("%w %q: contains a NUL byte", ErrInvalidNamespace, namespace)
+	}
+	return nil
+}
 
 // Signature represents the SSH signature of a message. It can be marshaled
 // into an SSH wire format using Marshal, or into an armored (PEM) format using
@@ -56,6 +80,8 @@ func (s Signature) Marshal() []byte {
 //     not start with the magic preamble "SSHSIG".
 //   - ErrUnsupportedSignatureVersion if the version is not supported.
 //   - ErrUnsupportedHashAlgorithm if the hash algorithm is not supported.
+//   - ErrInvalidNamespace, together with ErrMalformedSignature, if the
+//     namespace contains a NUL byte.
 //   - ErrUnsupportedKeyType if the key is a DSA key or certificate.
 //   - ErrUnsupportedSignatureFormat if the signature algorithm is not
 //     allowed for the key, e.g. "ssh-rsa" (SHA-1) for an RSA key, or does
@@ -109,7 +135,8 @@ func ParseSignature(b []byte) (*Signature, error) {
 // domain for the signature, e.g. file signing. This prevents cross-protocol
 // attacks caused by signatures intended for one domain being accepted
 // in another. The namespace must not be empty, or ErrMissingNamespace will be
-// returned.
+// returned, and must not contain a NUL byte, or an error wrapping
+// ErrInvalidNamespace will be returned.
 //
 // When the signer is an RSA key or an RSA certificate, the signature algorithm
 // is "rsa-sha2-256" for HashSHA256 and "rsa-sha2-512" for HashSHA512, as
@@ -136,6 +163,9 @@ func SignWithRand(m, rand io.Reader, signer ssh.Signer, h HashAlgorithm, namespa
 	if namespace == "" {
 		// xref: https://github.com/openssh/openssh-portable/blob/V_9_2_P1/PROTOCOL.sshsig#L57
 		return nil, ErrMissingNamespace
+	}
+	if err := checkNamespace(namespace); err != nil {
+		return nil, err
 	}
 
 	hf, err := h.New()

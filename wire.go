@@ -71,6 +71,9 @@ func (b blob) Validate() error {
 	if err := HashAlgorithm(b.HashAlgorithm).Supported(); err != nil {
 		return err
 	}
+	if err := checkNamespace(b.Namespace); err != nil {
+		return fmt.Errorf("%w: %w", ErrMalformedSignature, err)
+	}
 	return nil
 }
 

@@ -27,6 +27,14 @@ func TestSign(t *testing.T) {
 		assert.Nil(t, got)
 	})
 
+	t.Run("namespace with NUL byte", func(t *testing.T) {
+		for _, ns := range []string{"file\x00other", "\x00file", "file\x00", "\x00"} {
+			got, err := sshsig.Sign(nil, nil, sshsig.HashSHA256, ns)
+			assert.ErrorIs(t, err, sshsig.ErrInvalidNamespace, "%q", ns)
+			assert.Nil(t, got, "%q", ns)
+		}
+	})
+
 	t.Run("unsupported hash", func(t *testing.T) {
 		got, err := sshsig.Sign(nil, nil, "invalid", "test")
 		assert.ErrorIs(t, err, sshsig.ErrUnsupportedHashAlgorithm)

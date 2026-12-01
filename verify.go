@@ -35,6 +35,8 @@ var (
 //   - ErrMalformedSignature if sig, sig.PublicKey or sig.Signature is nil,
 //     or the encoding of sig.PublicKey or sig.Signature is invalid.
 //   - ErrUnsupportedSignatureVersion if sig.Version is not supported.
+//   - ErrInvalidNamespace, together with ErrMalformedSignature, if
+//     sig.Namespace contains a NUL byte.
 //   - ErrPublicKeyMismatch if pub is nil or does not equal sig.PublicKey.
 //   - ErrNamespaceMismatch if namespace does not equal sig.Namespace.
 //   - ErrUnsupportedHashAlgorithm or ErrUnavailableHashAlgorithm if h cannot
@@ -68,6 +70,9 @@ func Verify(m io.Reader, sig *Signature, pub ssh.PublicKey, h HashAlgorithm, nam
 
 	if sig.Version != sigVersion {
 		return fmt.Errorf("%w %d: expected %d", ErrUnsupportedSignatureVersion, sig.Version, sigVersion)
+	}
+	if err := checkNamespace(sig.Namespace); err != nil {
+		return fmt.Errorf("%w: %w", ErrMalformedSignature, err)
 	}
 
 	// Check that the public key in the signature matches the public key used to

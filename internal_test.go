@@ -8,14 +8,20 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
+
+	"github.com/hiddeco/sshsig/internal/sshkeygen"
 )
 
 // This file contains "white box" tests that test certain things that are not
@@ -659,4 +665,96 @@ func newSKECDSAPublicKey(t *testing.T, pub *ecdsa.PublicKey, application string)
 	}{ssh.KeyAlgoSKECDSA256, "nistp256", ecdhPub.Bytes(), application}))
 	assert.NoError(t, err)
 	return k
+}
+
+// TestNamespaceNUL checks that a signature whose namespace contains a NUL
+// byte is refused, as ssh-keygen refuses it, even when its signature over
+// that namespace is valid. ssh-keygen ignores a single trailing NUL byte,
+// which this package refuses too.
+func TestNamespaceNUL(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	signer, err := ssh.NewSignerFromKey(priv)
+	require.NoError(t, err)
+	msg := []byte("hello")
+	mh := sha512.Sum512(msg)
+
+	// sign signs msg in namespace signedNS as Sign does, without checking
+	// it, and encodes the signature with namespace ns.
+	sign := func(t *testing.T, signedNS, ns string) (*Signature, []byte) {
+		t.Helper()
+		sig, err := signer.Sign(rand.Reader, signedData{
+			Namespace:     signedNS,
+			HashAlgorithm: HashSHA512.String(),
+			Hash:          string(mh[:]),
+		}.Marshal())
+		require.NoError(t, err)
+		s := &Signature{
+			Version:       sigVersion,
+			PublicKey:     signer.PublicKey(),
+			Namespace:     ns,
+			HashAlgorithm: HashSHA512,
+			Signature:     sig,
+		}
+		return s, s.Marshal()
+	}
+
+	// checkNovalidate runs "ssh-keygen -Y check-novalidate" on the
+	// signature b of msg in namespace "file".
+	checkNovalidate := func(t *testing.T, b []byte) (output string, code int) {
+		t.Helper()
+		r := sshkeygen.New(t)
+		path := r.WriteFile("sig", pem.EncodeToMemory(&pem.Block{Type: PEMType, Bytes: b}))
+		stdout, stderr, code := r.Run(msg, "-Y", "check-novalidate", "-n", "file", "-s", path)
+		return stdout + stderr, code
+	}
+
+	// refused checks that this package refuses s and b.
+	refused := func(t *testing.T, s *Signature, b []byte) {
+		t.Helper()
+		got, err := ParseSignature(b)
+		assert.ErrorIs(t, err, ErrInvalidNamespace)
+		assert.ErrorIs(t, err, ErrMalformedSignature)
+		assert.Nil(t, got)
+
+		for _, ns := range []string{s.Namespace, "file"} {
+			err = Verify(bytes.NewReader(msg), s, signer.PublicKey(), HashSHA512, ns)
+			assert.ErrorIs(t, err, ErrInvalidNamespace, "%q", ns)
+			assert.ErrorIs(t, err, ErrMalformedSignature, "%q", ns)
+		}
+	}
+
+	for _, ns := range []string{"file\x00other", "\x00file", "file\x00\x00"} {
+		t.Run(fmt.Sprintf("%q", ns), func(t *testing.T) {
+			s, b := sign(t, ns, ns)
+			refused(t, s, b)
+
+			out, code := checkNovalidate(t, b)
+			assert.NotEqual(t, 0, code)
+			assert.Contains(t, out, "invalid format")
+		})
+	}
+
+	t.Run("single trailing NUL byte", func(t *testing.T) {
+		// ssh-keygen ignores the NUL byte, and accepts a signature made in
+		// namespace "file". This package is stricter.
+		s, b := sign(t, "file", "file\x00")
+		refused(t, s, b)
+
+		out, code := checkNovalidate(t, b)
+		assert.Equal(t, 0, code, out)
+		assert.Contains(t, out, `Good "file" signature`)
+	})
+
+	t.Run("control", func(t *testing.T) {
+		s, b := sign(t, "file", "file")
+
+		got, err := ParseSignature(b)
+		require.NoError(t, err)
+		assert.NoError(t, Verify(bytes.NewReader(msg), got, signer.PublicKey(), HashSHA512, "file"))
+		assert.NoError(t, Verify(bytes.NewReader(msg), s, signer.PublicKey(), HashSHA512, "file"))
+
+		out, code := checkNovalidate(t, b)
+		assert.Equal(t, 0, code, out)
+	})
 }
