@@ -316,3 +316,15 @@ func TestSignVerify_TrailingSignatureData(t *testing.T) {
 		})
 	}
 }
+
+// oppositeAlgorithm returns the opposite hash algorithm.
+func oppositeAlgorithm(algo sshsig.HashAlgorithm) sshsig.HashAlgorithm {
+	switch algo {
+	case sshsig.HashSHA256:
+		return sshsig.HashSHA512
+	case sshsig.HashSHA512:
+		return sshsig.HashSHA256
+	default:
+		panic("unknown hash algorithm")
+	}
+}
