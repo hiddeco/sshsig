@@ -52,6 +52,12 @@ func checkNamespace(namespace string) error {
 // the check of a certificate's signature in [Verify], use those bytes while
 // they still encode PublicKey. A Signature built by hand, or whose
 // PublicKey was replaced or changed since, uses PublicKey.Marshal instead.
+//
+// The encoding of a signature is not unique: the same signature can be
+// encoded in more than one way that [Verify] and ssh-keygen accept, e.g. an
+// RSA signature with or without its leading zero bytes. Identify a
+// verified signature by the message, key and namespace it verified for,
+// not by its encoding, when deduplicating, caching or blocking signatures.
 type Signature struct {
 	// Version is the version of the signature format.
 	// It currently supports version 1, any other value will be rejected with
@@ -118,6 +124,12 @@ func (s Signature) Marshal() []byte {
 //   - [ErrUnsupportedSignatureFormat] if the signature algorithm is not
 //     allowed for the key, e.g. “ssh-rsa” (SHA-1) for an RSA key, or does
 //     not match the key type.
+//
+// ParseSignature does not limit the size of b. Callers that read
+// signatures from untrusted sources should limit how much they read, e.g.
+// with [io.LimitReader]. RSA keys are accepted up to 16384 bits, and a
+// signature by such a key takes many times longer to verify than one by a
+// 2048-bit or Ed25519 key.
 func ParseSignature(b []byte) (*Signature, error) {
 	// Like OpenSSH, check the magic preamble before decoding anything else, so
 	// any input that does not start with it is reported as such.

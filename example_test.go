@@ -50,16 +50,17 @@ BnAL0w==
 		panic(err)
 	}
 
-	// Verify the signature, using the same hash algorithm and namespace as
-	// used to sign the message. If the signature is valid, no error is
-	// returned.
+	// Verify the signature against the trusted key and the namespace the
+	// application expects. Never take the namespace from sig: the signer
+	// chose it, so Verify would accept a signature made for any purpose.
+	// Like ssh-keygen, accept either supported hash algorithm. If the
+	// signature is valid, no error is returned.
 	message := []byte("Hello world!")
-	if err := sshsig.Verify(bytes.NewReader(message), sig, pub, sig.HashAlgorithm, sig.Namespace); err != nil {
+	if err := sshsig.Verify(bytes.NewReader(message), sig, pub, sig.HashAlgorithm, "file"); err != nil {
 		panic(err)
 	}
 
-	// When more strict verification is required, the hash algorithm and/or
-	// namespace can be checked against the expected values.
+	// To require a specific hash algorithm, pass it instead.
 	if err := sshsig.Verify(bytes.NewReader(message), sig, pub, sshsig.HashSHA512, "file"); err != nil {
 		panic(err)
 	}

@@ -20,24 +20,19 @@ import (
 // options.
 var errMissingKey = fmt.Errorf("%w: missing key", ErrMalformedEntry)
 
-// Parse parses the first entry in in, skipping blank and comment lines,
-// and returns it with the input after its line. On a refused line it
-// returns a nil [Entry], the input after that line and an error wrapping
-// [ErrMalformedEntry]. It returns [io.EOF] when no entry remains.
+// Parse reads the first entry from in, skipping blank lines and comments.
+// It returns the entry and the input remaining after that line. If the
+// line is invalid, Parse returns a nil [Entry], the remaining input, and
+// an error wrapping [ErrMalformedEntry]. It returns [io.EOF] when no
+// entry remains.
 //
-// Lines end in LF; a CR before it, and any blanks, are ignored, and the
+// // Lines end in LF; a CR before it, and any blanks, are ignored, and the
 // final newline is optional. A NUL byte ends its line. Fields are
 // separated by spaces and tabs. A line whose first non-blank character
 // is “#” is a comment; after the key, the rest of the line is the
 // comment, “#” or not.
 //
-// Parse refuses every line ssh-keygen refuses. It also refuses a line
-// whose key, or the key or CA key of whose certificate,
-// [golang.org/x/crypto/ssh] refuses to parse or verify: an RSA exponent
-// under 3, even, or over 24 bits, and a certificate from a security-key
-// CA whose CA signature lacks the user-presence flag. ssh-keygen accepts
-// such a line, but [github.com/hiddeco/sshsig.Verify] refuses every
-// signature by such a key.
+// See the package documentation for differences from ssh-keygen.
 func Parse(in []byte, opts *ParseOptions) (e *Entry, rest []byte, err error) {
 	loc := time.Local
 	if opts != nil && opts.Location != nil {
@@ -99,13 +94,10 @@ func (e *ParseError) Unwrap() error { return e.Err }
 // Unwrap() []error for all, and [errors.Is] with [ErrMalformedEntry] and
 // the other errors Parse returns. The returned [List] is usable either way.
 //
-// Like ssh-keygen, ParseAll has no limit on the length of a line or the
-// number of lines, and reports every refused line, so its memory use
-// grows with the input: a whole line is held at once, and each refused
-// line costs a ParseError. Callers reading untrusted input should bound
-// it, for example with [io.LimitReader].
+// ParseAll does not limit the input size or line length. Use
+// [io.LimitReader] to bound the amount read from r.
 //
-// If reading r fails, ParseAll returns a nil List and that error.
+// // If reading r fails, ParseAll returns a nil List and that error.
 func ParseAll(r io.Reader, opts *ParseOptions) (List, error) {
 	br := bufio.NewReader(r)
 	var (

@@ -39,7 +39,12 @@ var (
 // Verify verifies that sig is a valid signature of the message read from m,
 // made with the key pub, the hash algorithm h and the namespace.
 //
-// Verify returns an error wrapping:
+// Pass the public key you trust and the namespace you expect. Both values
+// in sig are chosen by the signer. h may be sig.HashAlgorithm to accept
+// either supported hash algorithm. Use [VerifyAllowed] to check the signer
+// against an allowed signers list.
+//
+// // Verify returns an error wrapping:
 //   - [ErrMalformedSignature] if sig, sig.PublicKey or sig.Signature is nil,
 //     or the encoding of sig.PublicKey or sig.Signature is invalid.
 //   - [ErrUnsupportedSignatureVersion] if sig.Version is not supported.
@@ -63,30 +68,14 @@ var (
 //
 // Any other error is returned while reading m.
 //
-// When sig.PublicKey is a certificate, Verify checks that it is a user or
-// host certificate and that its signature by the certificate authority
-// verifies over the certificate as encoded in the signature sig was parsed
-// from, or over PublicKey.Marshal for a Signature built by hand (see
-// [Signature]). It checks nothing else of the certificate: not whether it
-// is a user rather than a host certificate, its principals or validity
-// period, nor whether the certificate authority is trusted.
+// Verify accepts both user and host certificates and checks the CA signature.
+// It uses the certificate encoding preserved in sig when available (see
+// [Signature]). Verify does not establish trust in the CA or check the
+// certificate's principals or validity period.
 //
-// Called with sig.PublicKey and sig.HashAlgorithm, Verify accepts and
-// refuses the same signatures as “ssh-keygen -Y check-novalidate”, except
-// that it refuses these edge cases, which [golang.org/x/crypto/ssh] does
-// not parse or verify:
-//   - a signature by a security key, or by a certificate of one, whose
-//     flags lack the user-presence bit ([ErrSignatureMismatch]), and a
-//     certificate whose CA signature by a security key lacks it
-//     ([ErrInvalidCertificate]);
-//   - a signature by an RSA key, or a certificate of one, whose exponent
-//     is over 24 bits, or a certificate from such a CA
-//     ([ErrMalformedSignature], also from [ParseSignature]);
-//   - a certificate whose extensions or critical options are not in
-//     lexical order, or repeat a name ([ErrMalformedSignature], also from
-//     [ParseSignature]).
+// See the package documentation for differences from ssh-keygen.
 //
-// The namespace specifies an unambiguous interpretation domain for the
+// // The namespace specifies an unambiguous interpretation domain for the
 // signature, e.g. file signing. This prevents cross-protocol attacks caused by
 // signatures intended for one domain being accepted in another. Unlike [Sign],
 // Verify accepts an empty namespace to allow verification of signatures
