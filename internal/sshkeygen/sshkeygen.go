@@ -43,7 +43,7 @@ func parseVersion(s string) (major, minor int, err error) {
 type Runner struct {
 	// Dir is the working directory of every command.
 	Dir string
-	// TZ sets the TZ environment variable for ssh-keygen. It defaults to “UTC”.
+	// TZ sets the TZ environment variable for ssh-keygen. It defaults to "UTC".
 	TZ string
 
 	t            testing.TB
@@ -60,7 +60,7 @@ func New(t testing.TB) *Runner {
 	return newRunner(t, system)
 }
 
-// environment is what New consults: the PATH lookup, the process
+// environment is what [New] consults: the PATH lookup, the process
 // environment and the “ssh -V” output for an ssh-keygen binary. Tests
 // replace it to reach every branch of newRunner without touching PATH.
 type environment struct {
@@ -189,7 +189,7 @@ func (r *Runner) readPub(path string) ssh.PublicKey {
 }
 
 // Sign signs msg using keyPath. To embed a certificate in the signature,
-// pass the path ending in “-cert.pub”.
+// pass the path ending in "-cert.pub".
 func (r *Runner) Sign(keyPath, namespace string, msg []byte) (sigPath string) {
 	r.t.Helper()
 	r.n++

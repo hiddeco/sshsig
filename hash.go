@@ -37,9 +37,10 @@ const (
 // message.
 type HashAlgorithm string
 
-// Supported returns ErrUnsupportedHashAlgorithm if the hash algorithm is not
-// supported, nil otherwise. Use Available if the intention is to make use of
-// the hash algorithm, as it also checks if the hash algorithm is available.
+// Supported returns an error wrapping [ErrUnsupportedHashAlgorithm] if the
+// hash algorithm is not supported, and nil otherwise. Use
+// [HashAlgorithm.Available] to also check that the hash algorithm can be
+// used.
 func (h HashAlgorithm) Supported() error {
 	if _, ok := supportedHashAlgorithms[h]; !ok {
 		return fmt.Errorf("%w %q: must be one of %q", ErrUnsupportedHashAlgorithm, h.String(), SupportedHashAlgorithms())
@@ -47,9 +48,10 @@ func (h HashAlgorithm) Supported() error {
 	return nil
 }
 
-// Available returns ErrUnsupportedHashAlgorithm if the hash algorithm is not
-// supported, ErrUnavailableHashAlgorithm if the hash algorithm is not available,
-// nil otherwise.
+// Available returns an error wrapping [ErrUnsupportedHashAlgorithm] if the
+// hash algorithm is not supported, one wrapping
+// [ErrUnavailableHashAlgorithm] if its implementation is not linked into
+// the binary, and nil otherwise.
 func (h HashAlgorithm) Available() error {
 	if err := h.Supported(); err != nil {
 		return err
@@ -60,8 +62,9 @@ func (h HashAlgorithm) Available() error {
 	return nil
 }
 
-// New returns a new hash.Hash computing the hash algorithm. It returns the
-// error from Available if the hash algorithm cannot be used.
+// New returns a new [hash.Hash] computing the hash algorithm. It returns
+// the error from [HashAlgorithm.Available] if the hash algorithm cannot be
+// used.
 func (h HashAlgorithm) New() (hash.Hash, error) {
 	if err := h.Available(); err != nil {
 		return nil, err
@@ -69,10 +72,11 @@ func (h HashAlgorithm) New() (hash.Hash, error) {
 	return supportedHashAlgorithms[h].New(), nil
 }
 
-// Hash returns a new hash.Hash computing the hash algorithm. It panics if the
-// hash algorithm cannot be used.
+// Hash returns a new [hash.Hash] computing the hash algorithm. It panics if
+// the hash algorithm cannot be used.
 //
-// Deprecated: Use New, which returns an error instead of panicking.
+// Deprecated: Use [HashAlgorithm.New], which returns an error instead of
+// panicking.
 func (h HashAlgorithm) Hash() hash.Hash {
 	hf, err := h.New()
 	if err != nil {

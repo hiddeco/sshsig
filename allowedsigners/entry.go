@@ -20,11 +20,11 @@ type Entry struct {
 	CertAuthority bool
 	// Namespaces are the namespace patterns, without empty elements. Nil
 	// means any namespace. A non-nil empty slice, which Parse returns for
-	// “namespaces=""” or “namespaces=","”, allows no namespace.
+	// namespaces="" or namespaces=",", allows no namespace.
 	Namespaces []string
 	// ValidAfter and ValidBefore are inclusive. A zero time leaves that
 	// end of the validity period unbounded. For parsed timestamps
-	// without a “Z” suffix, these fields bound the period valid under
+	// without a "Z" suffix, these fields bound the period valid under
 	// every applicable UTC offset. See ParseOptions.Location.
 	ValidAfter, ValidBefore time.Time
 	// Key is the public key, or the CA key when CertAuthority is set.
@@ -69,9 +69,9 @@ func (e *Entry) validity(t time.Time) (definitelyValid, possiblyValid bool) {
 // ParseOptions configures [Parse] and [ParseAll]. A nil *ParseOptions uses
 // the defaults.
 type ParseOptions struct {
-	// Location is the time zone used for timestamps without a “Z”
+	// Location is the time zone used for timestamps without a "Z"
 	// suffix. Nil means time.Local. Use time.UTC or timestamps ending
-	// in “Z” for unambiguous bounds. Lookups reject a match if its
+	// in "Z" for unambiguous bounds. Lookups reject a match if its
 	// validity depends on which UTC offset applies.
 	Location *time.Location
 }
@@ -80,8 +80,8 @@ var (
 	// ErrMalformedEntry is returned for a line that cannot be parsed.
 	ErrMalformedEntry = errors.New("allowedsigners: malformed entry")
 	// ErrUnknownOption is returned for a line with an option other than
-	// “cert-authority”, “namespaces”, “valid-after” and
-	// “valid-before”. It wraps ErrMalformedEntry.
+	// "cert-authority", "namespaces", "valid-after" and
+	// "valid-before". It wraps ErrMalformedEntry.
 	ErrUnknownOption = fmt.Errorf("%w: unknown option", ErrMalformedEntry)
 	// ErrKeyTypeMismatch is returned for a line whose key type field does
 	// not name the type of its key. It wraps ErrMalformedEntry.

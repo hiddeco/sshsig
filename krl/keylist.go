@@ -133,7 +133,9 @@ func checkCertificate(cert *ssh.Certificate) error {
 	return nil
 }
 
-// OpenSSH drops a single terminating NUL when it loads a certificate.
+// normalizeCertificateText drops a single terminating NUL from s, as
+// OpenSSH does when it loads a certificate, and reports whether the rest
+// is free of NUL bytes.
 func normalizeCertificateText(s string) (string, bool) {
 	s = strings.TrimSuffix(s, "\x00")
 	return s, !strings.ContainsRune(s, 0)

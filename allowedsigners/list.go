@@ -30,7 +30,7 @@ var (
 	ErrCertificateRejected = errors.New("allowedsigners: certificate rejected")
 	// ErrValidityAmbiguous is returned by List.FindPrincipals when which
 	// entry “ssh-keygen -Y find-principals” selects cannot be determined:
-	// the first entry matching the key has a bound written without “Z”,
+	// the first entry matching the key has a bound written without "Z",
 	// and whether the time is inside it depends on the UTC offset
 	// ssh-keygen applies, so ssh-keygen may print its principals or skip
 	// it. See ParseOptions.Location.
@@ -57,7 +57,7 @@ var knownCriticalOptions = map[string]bool{
 }
 
 // Authorize returns the first entry that allows key to sign as principal in
-// namespace at t. A zero t means the current time. Entry validity bounds
+// namespace at t. A zero t means the current time. [Entry] validity bounds
 // are inclusive.
 //
 // A certificate can match an entry that lists the certificate itself or
@@ -155,8 +155,9 @@ func (l List) Authorize(key ssh.PublicKey, principal, namespace string, t time.T
 	return nil, err
 }
 
-// stricterError wraps the reason Authorize refused and ErrStricter, and
-// names ErrStricter without repeating the package prefix.
+// stricterError wraps the reason [List.Authorize] refused and
+// [ErrStricter], and names ErrStricter without repeating the package
+// prefix.
 type stricterError struct{ err error }
 
 func (e stricterError) Error() string {
@@ -350,9 +351,9 @@ func allowsNamespace(patterns []string, namespace string) bool {
 	return patterns == nil || matchList(patterns, namespace)
 }
 
-// matchList is pattern.MatchList as "ssh-keygen -Y verify" applies it to
-// a list read from a file: empty elements are skipped, and a list with a
-// pattern of maxPattern bytes or more, not counting a leading "!",
+// matchList is [pattern.MatchList] as “ssh-keygen -Y verify” applies it
+// to a list read from a file: empty elements are skipped, and a list with
+// a pattern of maxPattern bytes or more, not counting a leading "!",
 // matches nothing.
 func matchList(list []string, s string) bool {
 	hasEmpty := false
@@ -368,7 +369,7 @@ func matchList(list []string, s string) bool {
 	return pattern.MatchList(list, s)
 }
 
-// keygenMatchList reports whether "ssh-keygen -Y verify" matches the
+// keygenMatchList reports whether “ssh-keygen -Y verify” matches the
 // requested principal name against list, taking the name literally,
 // also for names Authorize refuses. Besides what matchList matches, it
 // matches the empty name with an empty element that is not the last.

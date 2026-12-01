@@ -289,7 +289,7 @@ func TestParse_KeyType(t *testing.T) {
 	assert.True(t, e.ValidBefore.IsZero())
 }
 
-// lineEndingInputs returns the same line, “a@x namespaces="file" k c”,
+// lineEndingInputs returns the same line, a@x namespaces="file" k c,
 // written with different line endings and separators.
 func lineEndingInputs(k string) map[string]string {
 	typ, b64, _ := strings.Cut(k, " ")

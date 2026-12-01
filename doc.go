@@ -1,6 +1,6 @@
 // Package sshsig provides an API to sign and verify messages using SSH keys.
-// It is an implementation of the SSH Signature format as described in
-// https://github.com/openssh/openssh-portable/blob/V_9_2_P1/PROTOCOL.sshsig.
+// It is an implementation of the SSH signature format described in
+// [PROTOCOL.sshsig].
 //
 // [Verify] checks a signature against a message, a public key, and a
 // namespace. [VerifyAllowed] also checks that the signing key is authorized
@@ -33,13 +33,15 @@
 //     ignores.
 //   - Allowed signers lookups reject a match when its validity depends on
 //     the UTC offset used to interpret a bound. Use timestamps ending in
-//     “Z” or set [allowedsigners.ParseOptions.Location] to [time.UTC].
+//     "Z" or set [allowedsigners.ParseOptions.Location] to [time.UTC].
 //   - Authorization rejects empty principals, principals beginning with
-//     “!”, and principals containing “,”. It also rejects unrecognized
+//     "!", and principals containing ",". It also rejects unrecognized
 //     certificate critical options. Certificate lookups check CA signatures
 //     over the canonical encoding. [Verify] can use the encoding preserved
 //     in the signature.
 //   - [github.com/hiddeco/sshsig/krl.ParseBinary] rejects KRLs with a
 //     signature section or a certificate section that lists a certificate
 //     as the CA key.
+//
+// [PROTOCOL.sshsig]: https://github.com/openssh/openssh-portable/blob/V_9_2_P1/PROTOCOL.sshsig
 package sshsig
