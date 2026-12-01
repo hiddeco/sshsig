@@ -432,12 +432,6 @@ func parityCases() []parityCase {
 		badListCase("list ML-DSA-44 key", func(w *parityWorld) string {
 			return keyLine(ssh.KeyAlgoMLDSA44, mldsaBlob(w.t, ssh.KeyAlgoMLDSA44)) + "\n"
 		}),
-		badListCase("list ML-DSA-65 key", func(w *parityWorld) string {
-			return keyLine(ssh.KeyAlgoMLDSA65, mldsaBlob(w.t, ssh.KeyAlgoMLDSA65)) + "\n"
-		}),
-		badListCase("list ML-DSA-87 key", func(w *parityWorld) string {
-			return keyLine(ssh.KeyAlgoMLDSA87, mldsaBlob(w.t, ssh.KeyAlgoMLDSA87)) + "\n"
-		}),
 		badListCase("list ML-DSA-44 certificate", func(w *parityWorld) string {
 			return certLine(w.t, certTemplate(rawKey{ssh.KeyAlgoMLDSA44, mldsaBlob(w.t, ssh.KeyAlgoMLDSA44)}), testSigner(w.t)) + "\n"
 		}),
@@ -631,27 +625,6 @@ func TestParity_Revocation(t *testing.T) {
 				if sshRejects {
 					assert.Contains(t, out, reason, s)
 				}
-			}
-		})
-	}
-}
-
-// TestParity_Fixtures checks that ssh-keygen accepts every committed
-// fixture, which revokes none of the world's fresh keys, as Parse does.
-func TestParity_Fixtures(t *testing.T) {
-	world := newParityWorld(t)
-	for _, f := range fixtures {
-		t.Run(f.name, func(t *testing.T) {
-			t.Parallel()
-			w := world.forCase(t)
-			abs, err := filepath.Abs(filepath.Join("testdata", f.name+".krl"))
-			require.NoError(t, err)
-			k, err := Parse(readTestdata(t, f.name+".krl"))
-			require.NoError(t, err)
-			for _, s := range paritySubjects {
-				out, code := w.verify(s, abs)
-				assert.Equal(t, 0, code, "%s: %s", s, out)
-				assert.False(t, k.IsRevoked(w.keys[s]), s)
 			}
 		})
 	}

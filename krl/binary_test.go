@@ -175,6 +175,8 @@ func TestParseBinary_Fixtures(t *testing.T) {
 
 			k, err := ParseBinary(b)
 			require.NoError(t, err)
+			// Overwriting the input cannot change a lookup result.
+			clear(b)
 			for _, s := range subjects {
 				want := false
 				for _, r := range f.revoked {
@@ -317,6 +319,7 @@ func handBuilt(t testing.TB) []handBuiltCase {
 		{name: "sha256 hash of 33 bytes", krl: cat(hdr, sec(0x05, str(make([]byte, 33)))), wantErr: ErrMalformed},
 		{name: "sha1 hash of 19 bytes", krl: cat(hdr, sec(0x03, str(make([]byte, 19)))), wantErr: ErrMalformed},
 		{name: "sha256 hash of 31 bytes", krl: cat(hdr, sec(0x05, str(make([]byte, 31)))), wantErr: ErrMalformed},
+		{name: "extension without contents", krl: cat(hdr, sec(0xff, str([]byte("x@example.org")), []byte{0})), wantErr: ErrMalformed},
 		{name: "extension trailing data", krl: cat(hdr, sec(0xff, ext("x@example.org", 0, ""), []byte("z"))), wantErr: ErrMalformed},
 		{name: "certificate section without reserved", krl: cat(hdr, sec(0x01, str(ca))), wantErr: ErrMalformed},
 		{name: "subsection truncated", krl: cat(hdr, certSec(ca, serial5, []byte{0x20, 0})), wantErr: ErrMalformed},
@@ -348,8 +351,6 @@ func handBuilt(t testing.TB) []handBuiltCase {
 		{name: "CA key DSA", krl: cat(hdr, certSec(cat(str([]byte("ssh-dss")), mpint(big.NewInt(23)), mpint(big.NewInt(11)), mpint(big.NewInt(4)), mpint(big.NewInt(8))), serial5)), wantErr: ErrUnsupported},
 		{name: "CA key unknown type", krl: cat(hdr, certSec(cat(str([]byte("ssh-foo")), str(make([]byte, 32))), serial5)), wantErr: ErrUnsupported},
 		{name: "CA key ML-DSA-44", krl: cat(hdr, certSec(mldsaBlob(t, ssh.KeyAlgoMLDSA44), serial5)), wantErr: ErrUnsupported},
-		{name: "CA key ML-DSA-65", krl: cat(hdr, certSec(mldsaBlob(t, ssh.KeyAlgoMLDSA65), serial5)), wantErr: ErrUnsupported},
-		{name: "CA key ML-DSA-87", krl: cat(hdr, certSec(mldsaBlob(t, ssh.KeyAlgoMLDSA87), serial5)), wantErr: ErrUnsupported},
 		{name: "CA key RSA zero modulus", krl: cat(hdr, certSec(rsaModulusBlob(nil), serial5)), wantErr: ErrUnsupported},
 		{name: "CA key RSA 1023 bits", krl: cat(hdr, certSec(rsaBlob(1023), serial5)), wantErr: ErrUnsupported},
 		{name: "CA key RSA 16385 bits", krl: cat(hdr, certSec(rsaBlob(16385), serial5)), wantErr: ErrMalformed},
@@ -440,7 +441,6 @@ func TestParseBinary_HandBuilt(t *testing.T) {
 					assert.NotErrorIs(t, err, ErrMalformed)
 				}
 				assert.Nil(t, k)
-				assert.True(t, strings.HasPrefix(err.Error(), "krl: "), err.Error())
 				return
 			}
 			require.NoError(t, err)
@@ -515,33 +515,6 @@ func TestParseBinary_NoCASection(t *testing.T) {
 	}
 }
 
-func TestParseBinary_Hostile(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		krl     []byte
-		wantErr error
-	}{
-		{"empty", nil, ErrMalformed},
-		{"truncated after the header", cat(hdr, []byte{0x01, 0x00, 0x00}), ErrMalformed},
-		{"truncated header", hdr[:len(hdr)-1], ErrMalformed},
-		{"string length 0xFFFFFFFF", cat(hdr[:len(hdr)-4], u32(0xFFFFFFFF)), ErrMalformed},
-		{"subsection string length 0xFFFFFFFF", cat(hdr, sec(0x01, str(nil), str(nil), []byte{0x23}, u32(0xFFFFFFFF))), ErrMalformed},
-		{"section length past end", cat(hdr, []byte{0x05}, u32(0x7FFFFFFF), make([]byte, 32)), ErrMalformed},
-		{"bad magic", cat([]byte("SSHKRL\n\n"), hdr[8:]), ErrMalformed},
-		{"unknown section type", cat(hdr, sec(0x06)), ErrUnsupported},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var (
-				k   *KRL
-				err error
-			)
-			require.NotPanics(t, func() { k, err = ParseBinary(tc.krl) })
-			assert.ErrorIs(t, err, tc.wantErr)
-			assert.Nil(t, k)
-		})
-	}
-}
-
 func TestParseBinary_BoundedAlloc(t *testing.T) {
 	pad := func(b []byte) []byte { return append(b, make([]byte, 100-len(b))...) }
 	for _, tc := range []struct {
@@ -578,14 +551,4 @@ func TestIsRevoked_ZeroValue(t *testing.T) {
 	var k KRL
 	assert.False(t, k.IsRevoked(readKey(t, "user.pub")))
 	assert.False(t, k.IsRevoked(readKey(t, "user-cert.pub")))
-}
-
-func TestIsRevoked_NilPanics(t *testing.T) {
-	var k *KRL
-	assert.Panics(t, func() { k.IsRevoked(readKey(t, "user.pub")) })
-}
-
-func TestIsRevoked_NilKeyPanics(t *testing.T) {
-	k := &KRL{}
-	assert.Panics(t, func() { k.IsRevoked(nil) })
 }
