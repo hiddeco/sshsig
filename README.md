@@ -20,8 +20,9 @@ Compared to other implementations, this library does all the following:
   compatibility with loose implementations. An empty `namespace` only matches
   signatures created with an empty `namespace`; it does not skip the namespace
   check.
-- Accepts only the key types and sizes `ssh-keygen` accepts, so DSA and
-  ML-DSA keys, and RSA keys under 1024 bits, are rejected.
+- Rejects the key types and sizes `ssh-keygen` rejects: DSA and ML-DSA keys,
+  and RSA keys under 1024 bits. Hybrid ML-DSA keys, which `ssh-keygen`
+  accepts from OpenSSH 10.6, are not supported.
 - Checks the certificate authority's signature of a certificate that made a
   signature, as `ssh-keygen -Y check-novalidate` does.
 - Provides `Armor` and `Unarmor` functions to encode/decode the signature

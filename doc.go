@@ -28,6 +28,12 @@
 //     parsers skip such keys, which
 //     [github.com/hiddeco/sshsig/krl.KRL.IsRevoked] reports as revoked, but
 //     reject a file listing a certificate of or from such a key.
+//   - Hybrid ML-DSA and Ed25519 keys ("ssh-mldsa44-ed25519"), which
+//     ssh-keygen accepts from OpenSSH 10.6, are not supported.
+//     [ParseSignature] rejects a signature by such a key, the allowed
+//     signers parser rejects an entry for one, and
+//     [github.com/hiddeco/sshsig/krl.ParseKeyList] rejects a list that
+//     holds one.
 //   - [Sign], [ParseSignature] and [Verify] reject namespaces containing a
 //     NUL byte, including a single trailing NUL byte, which ssh-keygen
 //     ignores.
