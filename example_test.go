@@ -31,7 +31,7 @@ func ExampleSign() {
 
 func ExampleVerify() {
 	// Load a public key to verify with.
-	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(ed25519PublicKey))
+	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(ecdsaPublicKey))
 	if err != nil {
 		panic(err)
 	}
@@ -64,4 +64,5 @@ BnAL0w==
 	if err := sshsig.Verify(bytes.NewReader(message), sig, pub, sshsig.HashSHA512, "file"); err != nil {
 		panic(err)
 	}
+	// Output:
 }
