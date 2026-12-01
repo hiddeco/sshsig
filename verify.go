@@ -6,6 +6,8 @@ import (
 	"io"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/hiddeco/sshsig/internal/sshcert"
 )
 
 var (
@@ -26,6 +28,12 @@ var (
 	// ErrSignatureMismatch is returned by Verify if the signature is not a
 	// valid signature of the message.
 	ErrSignatureMismatch = errors.New("signature does not match")
+
+	// ErrInvalidCertificate is returned by Verify if the public key of the
+	// signature is a certificate whose signature by its certificate
+	// authority does not verify, or whose type is neither a user nor a host
+	// certificate.
+	ErrInvalidCertificate = errors.New("invalid certificate")
 )
 
 // Verify verifies that sig is a valid signature of the message read from m,
@@ -48,9 +56,35 @@ var (
 //   - [ErrUnsupportedKeyType] if the key, or the key or certificate
 //     authority of a certificate, is of a type or size ssh-keygen does not
 //     accept, such as DSA, ML-DSA or RSA under 1024 bits.
+//   - [ErrInvalidCertificate] if sig.PublicKey is a certificate whose
+//     signature by its certificate authority does not verify, or whose type
+//     is neither [ssh.UserCert] nor [ssh.HostCert].
 //   - ErrSignatureMismatch if the signature does not match the message.
 //
 // Any other error is returned while reading m.
+//
+// When sig.PublicKey is a certificate, Verify checks that it is a user or
+// host certificate and that its signature by the certificate authority
+// verifies over the certificate as encoded in the signature sig was parsed
+// from, or over PublicKey.Marshal for a Signature built by hand (see
+// [Signature]). It checks nothing else of the certificate: not whether it
+// is a user rather than a host certificate, its principals or validity
+// period, nor whether the certificate authority is trusted.
+//
+// Called with sig.PublicKey and sig.HashAlgorithm, Verify accepts and
+// refuses the same signatures as “ssh-keygen -Y check-novalidate”, except
+// that it refuses these edge cases, which [golang.org/x/crypto/ssh] does
+// not parse or verify:
+//   - a signature by a security key, or by a certificate of one, whose
+//     flags lack the user-presence bit ([ErrSignatureMismatch]), and a
+//     certificate whose CA signature by a security key lacks it
+//     ([ErrInvalidCertificate]);
+//   - a signature by an RSA key, or a certificate of one, whose exponent
+//     is over 24 bits, or a certificate from such a CA
+//     ([ErrMalformedSignature], also from [ParseSignature]);
+//   - a certificate whose extensions or critical options are not in
+//     lexical order, or repeat a name ([ErrMalformedSignature], also from
+//     [ParseSignature]).
 //
 // The namespace specifies an unambiguous interpretation domain for the
 // signature, e.g. file signing. This prevents cross-protocol attacks caused by
@@ -101,6 +135,9 @@ func Verify(m io.Reader, sig *Signature, pub ssh.PublicKey, h HashAlgorithm, nam
 	if err := checkSignature(sig.PublicKey, sig.Signature); err != nil {
 		return err
 	}
+	if err := checkCertificate(sig); err != nil {
+		return err
+	}
 
 	if _, err := io.Copy(hf, m); err != nil {
 		return err
@@ -113,6 +150,29 @@ func Verify(m io.Reader, sig *Signature, pub ssh.PublicKey, h HashAlgorithm, nam
 		Hash:          string(mh),
 	}.Marshal(), sig.Signature); err != nil {
 		return fmt.Errorf("%w: %w", ErrSignatureMismatch, err)
+	}
+	return nil
+}
+
+// checkCertificate returns an error wrapping ErrInvalidCertificate if the
+// public key of sig is a certificate of an unknown type, or one whose
+// signature by its certificate authority does not verify over the
+// certificate's encoding as described on Signature.
+func checkCertificate(sig *Signature) error {
+	b := sig.publicKeyBytes()
+	p, err := ssh.ParsePublicKey(b)
+	if err != nil {
+		return fmt.Errorf("%w: public key: %w", ErrMalformedSignature, err)
+	}
+	cert, ok := p.(*ssh.Certificate)
+	if !ok {
+		return nil
+	}
+	if cert.CertType != ssh.UserCert && cert.CertType != ssh.HostCert {
+		return fmt.Errorf("%w: certificate type %d", ErrInvalidCertificate, cert.CertType)
+	}
+	if err := sshcert.VerifySignature(cert, b); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidCertificate, err)
 	}
 	return nil
 }

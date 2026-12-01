@@ -198,6 +198,10 @@ func keyTypeCases() []keyTypeCase {
 		{"certificate from ml-dsa-44 CA", cert(ed, mldsa(ssh.KeyAlgoMLDSA44)), errRefused},
 		{"certificate from sk-ed25519 CA, flags 1", cert(ed, sk(ssh.KeyAlgoSKED25519, 1)), nil},
 		{"certificate from sk-ecdsa CA, flags 1", cert(ed, sk(ssh.KeyAlgoSKECDSA256, 1)), nil},
+		// x/crypto requires the user-presence flag in a security key
+		// signature, also from a CA.
+		{"certificate from sk-ed25519 CA, flags 0", cert(ed, sk(ssh.KeyAlgoSKED25519, 0)), ErrInvalidCertificate},
+		{"certificate from sk-ecdsa CA, flags 0", cert(ed, sk(ssh.KeyAlgoSKECDSA256, 0)), ErrInvalidCertificate},
 	}
 }
 

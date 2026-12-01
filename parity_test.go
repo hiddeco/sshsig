@@ -54,6 +54,9 @@ var keyTypeStricter = map[string]string{
 	"certificate from rsa exponent 2^25+1 CA": stricterExponent,
 	"sk-ed25519 certificate, flags 0":         stricterPresence,
 	"sk-ecdsa certificate, flags 0":           stricterPresence,
+	// Security key CA signatures without the flag.
+	"certificate from sk-ed25519 CA, flags 0": stricterPresence,
+	"certificate from sk-ecdsa CA, flags 0":   stricterPresence,
 }
 
 // keyTypeCryptoDependent are the keyTypeCases that Verify refuses and
@@ -89,12 +92,37 @@ var keyTypeReasons = map[string]string{
 	"certificate from rsa CA with negative modulus": "invalid certificate signing key",
 }
 
+// stricterOptionOrder is the difference of the stricter certCases:
+// options golang.org/x/crypto/ssh refuses to parse.
+const stricterOptionOrder = "certificate options out of lexical order, or repeated, are refused"
+
+// certStricter are the certCases that ssh-keygen accepts and Verify
+// refuses, with the difference.
+var certStricter = map[string]string{
+	"extensions out of lexical order, signed as listed": stricterOptionOrder,
+	"duplicate extension, signed as listed":             stricterOptionOrder,
+}
+
+// certReasons are the reasons ssh-keygen gives for refusing a certCase,
+// where it is not "incorrect signature".
+var certReasons = map[string]string{
+	"certificate type 3": "unknown/unsupported certificate type",
+}
+
 func parityCases() []parityCase {
 	var cases []parityCase
 	for _, c := range keyTypeCases() {
 		p := parityCase{name: c.name, err: c.err, stricter: keyTypeStricter[c.name], reason: keyTypeReasons[c.name],
 			cryptoDependent: keyTypeCryptoDependent[c.name],
 			build:           func(t testing.TB) []byte { return signatureBlob(c.key(t), parityNamespace, parityMessage) }}
+		cases = append(cases, p)
+	}
+	for _, c := range certCases() {
+		p := parityCase{name: c.name, err: c.err, stricter: certStricter[c.name], reason: certReasons[c.name],
+			build: func(t testing.TB) []byte { return signatureBlob(c.key(t), parityNamespace, parityMessage) }}
+		if c.err != nil && p.reason == "" {
+			p.reason = "incorrect signature"
+		}
 		cases = append(cases, p)
 	}
 	return cases

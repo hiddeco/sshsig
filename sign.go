@@ -43,6 +43,14 @@ func checkNamespace(namespace string) error {
 //
 // Manual construction of this type is not recommended. Use ParseSignature or
 // Unarmor instead to retrieve a Signature from a wire or armored (PEM) format.
+//
+// A Signature returned by [ParseSignature] or [Unarmor] keeps the public
+// key exactly as it was encoded, which may differ from PublicKey.Marshal: a
+// certificate can be signed by its certificate authority over an encoding
+// that [golang.org/x/crypto/ssh] does not write. [Signature.Marshal], and
+// the check of a certificate's signature in [Verify], use those bytes while
+// they still encode PublicKey. A Signature built by hand, or whose
+// PublicKey was replaced or changed since, uses PublicKey.Marshal instead.
 type Signature struct {
 	// Version is the version of the signature format.
 	// It currently supports version 1, any other value will be rejected with
@@ -57,13 +65,34 @@ type Signature struct {
 	HashAlgorithm HashAlgorithm
 	// Signature is the SSH signature of the hash of the message.
 	Signature *ssh.Signature
+
+	// publicKey is the wire encoding of PublicKey in the signature it was
+	// parsed from, if any. It is a string to keep Signature comparable.
+	publicKey string
 }
 
-// Marshal returns the Signature in SSH wire format.
+// publicKeyBytes returns the wire encoding of s.PublicKey: the bytes it was
+// parsed from if they still encode it, and otherwise PublicKey.Marshal.
+func (s Signature) publicKeyBytes() []byte {
+	b := s.PublicKey.Marshal()
+	if s.publicKey == "" || s.publicKey == string(b) {
+		return b
+	}
+	// The encodings differ, because the parsed one is not canonical, or
+	// because PublicKey was replaced or changed since.
+	raw := []byte(s.publicKey)
+	if p, err := ssh.ParsePublicKey(raw); err == nil && bytes.Equal(p.Marshal(), b) {
+		return raw
+	}
+	return b
+}
+
+// Marshal returns the Signature in SSH wire format. The public key is
+// encoded as described on [Signature].
 func (s Signature) Marshal() []byte {
 	return blob{
 		Version:       s.Version,
-		PublicKey:     string(s.PublicKey.Marshal()),
+		PublicKey:     string(s.publicKeyBytes()),
 		Namespace:     s.Namespace,
 		HashAlgorithm: s.HashAlgorithm.String(),
 		Signature:     string(ssh.Marshal(s.Signature)),
@@ -126,6 +155,7 @@ func ParseSignature(b []byte) (*Signature, error) {
 		Namespace:     sig.Namespace,
 		HashAlgorithm: HashAlgorithm(sig.HashAlgorithm),
 		Signature:     &sshSig,
+		publicKey:     sig.PublicKey,
 	}, nil
 }
 
