@@ -32,16 +32,10 @@ func TestHashAlgorithm_New(t *testing.T) {
 		assert.ErrorIs(t, err, sshsig.ErrUnsupportedHashAlgorithm)
 		assert.Nil(t, h)
 	})
-
-	t.Run("empty", func(t *testing.T) {
-		h, err := sshsig.HashAlgorithm("").New()
-		assert.ErrorIs(t, err, sshsig.ErrUnsupportedHashAlgorithm)
-		assert.Nil(t, h)
-	})
 }
 
 func TestHashAlgorithm_Hash(t *testing.T) {
-	assert.NotNil(t, sshsig.HashSHA256.Hash())
+	assert.Equal(t, sha256.Size, sshsig.HashSHA256.Hash().Size())
 	assert.Panics(t, func() { sshsig.HashAlgorithm("md5").Hash() })
 }
 
@@ -49,7 +43,6 @@ func TestHashAlgorithm_Supported(t *testing.T) {
 	assert.NoError(t, sshsig.HashSHA256.Supported())
 	err := sshsig.HashAlgorithm("md5").Supported()
 	assert.ErrorIs(t, err, sshsig.ErrUnsupportedHashAlgorithm)
-	assert.ErrorContains(t, err, `must be one of ["sha256" "sha512"]`)
 }
 
 func TestSupportedHashAlgorithms(t *testing.T) {

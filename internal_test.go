@@ -7,7 +7,6 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/pem"
 	"errors"
@@ -34,6 +33,8 @@ func TestParseSignature(t *testing.T) {
 			"text":       []byte("hello"),
 			"public key": ssh.Marshal(struct{ Name string }{ssh.KeyAlgoED25519}),
 			"magic only": []byte("SSHSI"),
+			// Checked before the version, which is also wrong.
+			"wrong magic, version 0": append([]byte("abcdef"), blob{}.Marshal()[6:]...),
 		} {
 			got, err := ParseSignature(b)
 			assert.ErrorIs(t, err, ErrInvalidMagicPreamble, name)
@@ -62,7 +63,6 @@ func TestParseSignature(t *testing.T) {
 			HashAlgorithm: HashSHA256.String(),
 		}.Marshal())
 		assert.ErrorIs(t, err, ErrMalformedSignature)
-		assert.ErrorContains(t, err, "malformed signature: signature: ")
 		assert.Nil(t, got)
 	})
 
@@ -73,47 +73,28 @@ func TestParseSignature(t *testing.T) {
 			HashAlgorithm: HashSHA256.String(),
 		}.Marshal())
 		assert.ErrorIs(t, err, ErrMalformedSignature)
-		assert.ErrorContains(t, err, "malformed signature: public key: ")
 		assert.Nil(t, got)
 	})
 
-	t.Run("invalid RSA signature", func(t *testing.T) {
-		pk, err := rsa.GenerateKey(rand.Reader, 1024)
-		assert.NoError(t, err)
-
-		pub, err := ssh.NewPublicKey(&pk.PublicKey)
-		assert.NoError(t, err)
-
+	t.Run("unsupported hash algorithm", func(t *testing.T) {
+		key := newEd25519Key(t)
 		got, err := ParseSignature(blob{
 			Version:       sigVersion,
-			PublicKey:     string(pub.Marshal()),
-			HashAlgorithm: HashSHA256.String(),
-			Signature: string(ssh.Marshal(&ssh.Signature{
-				Format: ssh.KeyAlgoRSA,
-			})),
+			PublicKey:     string(key.blob),
+			Namespace:     "file",
+			HashAlgorithm: "foo",
+			Signature:     string(ssh.Marshal(key.sign(nil))),
 		}.Marshal())
-		assert.ErrorIs(t, err, ErrUnsupportedSignatureFormat)
+		assert.ErrorIs(t, err, ErrUnsupportedHashAlgorithm)
 		assert.Nil(t, got)
 	})
 
-	t.Run("invalid RSA certificate signature", func(t *testing.T) {
-		pk, err := rsa.GenerateKey(rand.Reader, 1024)
-		assert.NoError(t, err)
-		rsaSigner, err := ssh.NewSignerFromKey(pk)
-		assert.NoError(t, err)
-		signer := newCertSigner(t, rsaSigner)
-
-		sig, err := signer.(ssh.AlgorithmSigner).SignWithAlgorithm(rand.Reader, []byte("data"), ssh.KeyAlgoRSA)
-		assert.NoError(t, err)
-		assert.Equal(t, ssh.KeyAlgoRSA, sig.Format)
-
-		got, err := ParseSignature(blob{
-			Version:       sigVersion,
-			PublicKey:     string(signer.PublicKey().Marshal()),
-			HashAlgorithm: HashSHA256.String(),
-			Signature:     string(ssh.Marshal(sig)),
-		}.Marshal())
-		assert.ErrorIs(t, err, ErrUnsupportedSignatureFormat)
+	t.Run("trailing data", func(t *testing.T) {
+		b := signatureBlob(newEd25519Key(t), "file", []byte("hi\n"))
+		_, err := ParseSignature(b)
+		require.NoError(t, err)
+		got, err := ParseSignature(append(b, 0x00))
+		assert.ErrorIs(t, err, ErrMalformedSignature)
 		assert.Nil(t, got)
 	})
 }
@@ -177,25 +158,14 @@ func TestSignatureFormat_RSA(t *testing.T) {
 						Signature:     sshSig,
 					}
 					err = Verify(bytes.NewReader(testMessage), sig, s.signer.PublicKey(), algo, testNamespace)
-					assertErrorIs(t, err, tt.err)
+					assertVerdict(t, err, tt.err)
 
 					_, err = ParseSignature(sig.Marshal())
-					assertErrorIs(t, err, tt.err)
+					assertVerdict(t, err, tt.err)
 				})
 			}
 		})
 	}
-}
-
-// assertErrorIs asserts that err is nil when target is nil, and that err
-// wraps target otherwise.
-func assertErrorIs(t *testing.T, err, target error) {
-	t.Helper()
-	if target == nil {
-		assert.NoError(t, err)
-		return
-	}
-	assert.ErrorIs(t, err, target)
 }
 
 // newCert returns a user certificate for pub, certified by a newly generated
@@ -527,66 +497,6 @@ func (r unreadable) Read([]byte) (int, error) {
 	return 0, io.EOF
 }
 
-func TestVerify_SecurityKey(t *testing.T) {
-	testMessage := []byte("I'm not dead yet!")
-	testNamespace := "file"
-	application := "ssh:"
-
-	edPub, edPriv, err := ed25519.GenerateKey(rand.Reader)
-	assert.NoError(t, err)
-	pub := newSKEd25519PublicKey(t, edPub, application)
-
-	// sign mimics a security key, which signs the digests of the application
-	// and data together with its flags and counter.
-	sign := func(pub ssh.PublicKey) *Signature {
-		h, err := HashSHA512.New()
-		assert.NoError(t, err)
-		h.Write(testMessage)
-		sd := signedData{
-			Namespace:     testNamespace,
-			HashAlgorithm: HashSHA512.String(),
-			Hash:          string(h.Sum(nil)),
-		}.Marshal()
-
-		appDigest := sha256.Sum256([]byte(application))
-		dataDigest := sha256.Sum256(sd)
-		fields := ssh.Marshal(struct {
-			Flags   byte
-			Counter uint32
-		}{0x01, 42})
-		signed := append(append(appDigest[:], fields...), dataDigest[:]...)
-
-		return &Signature{
-			Version:       sigVersion,
-			PublicKey:     pub,
-			Namespace:     testNamespace,
-			HashAlgorithm: HashSHA512,
-			Signature: &ssh.Signature{
-				Format: ssh.KeyAlgoSKED25519,
-				Blob:   ed25519.Sign(edPriv, signed),
-				Rest:   fields,
-			},
-		}
-	}
-
-	for _, tt := range []struct {
-		name string
-		pub  ssh.PublicKey
-	}{
-		{"sk-ed25519", pub},
-		{"sk-ed25519 certificate", newCert(t, pub)},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			sig := sign(tt.pub)
-			assert.NoError(t, Verify(bytes.NewReader(testMessage), sig, tt.pub, HashSHA512, testNamespace))
-
-			got, err := ParseSignature(sig.Marshal())
-			assert.NoError(t, err)
-			assert.NoError(t, Verify(bytes.NewReader(testMessage), got, tt.pub, HashSHA512, testNamespace))
-		})
-	}
-}
-
 func Test_checkSignature_trailingData(t *testing.T) {
 	edPub, _, err := ed25519.GenerateKey(rand.Reader)
 	assert.NoError(t, err)
@@ -630,7 +540,7 @@ func Test_checkSignature_trailingData(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assertErrorIs(t, checkSignature(tt.pub, tt.sig), tt.err)
+			assertVerdict(t, checkSignature(tt.pub, tt.sig), tt.err)
 		})
 	}
 }

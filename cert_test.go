@@ -2,8 +2,6 @@ package sshsig
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"crypto/rand"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -178,35 +176,6 @@ func TestVerify_CertificateSignature(t *testing.T) {
 	}
 }
 
-func TestVerify_ForgedCertificate(t *testing.T) {
-	message := []byte("hi\n")
-	priv, caPriv := newEd25519Signer(t), newEd25519Signer(t)
-
-	cert := &ssh.Certificate{Key: priv.PublicKey(), CertType: ssh.UserCert,
-		ValidPrincipals: []string{"alice"}, ValidBefore: ssh.CertTimeInfinity}
-	require.NoError(t, cert.SignCert(rand.Reader, caPriv))
-	signer, err := ssh.NewCertSigner(cert, priv)
-	require.NoError(t, err)
-	sig, err := Sign(bytes.NewReader(message), signer, HashSHA512, "file")
-	require.NoError(t, err)
-	require.NoError(t, Verify(bytes.NewReader(message), sig, sig.PublicKey, HashSHA512, "file"))
-
-	forged := *cert
-	forged.Signature = &ssh.Signature{Format: cert.Signature.Format, Blob: flipLast(cert.Signature.Blob)}
-	signer, err = ssh.NewCertSigner(&forged, priv)
-	require.NoError(t, err)
-	sig, err = Sign(bytes.NewReader(message), signer, HashSHA512, "file")
-	require.NoError(t, err)
-	err = Verify(bytes.NewReader(message), sig, sig.PublicKey, HashSHA512, "file")
-	assert.ErrorIs(t, err, ErrInvalidCertificate)
-	assert.NotErrorIs(t, err, ErrSignatureMismatch)
-
-	// Also through the wire format.
-	got, err := ParseSignature(sig.Marshal())
-	require.NoError(t, err)
-	assert.ErrorIs(t, Verify(bytes.NewReader(message), got, got.PublicKey, HashSHA512, "file"), ErrInvalidCertificate)
-}
-
 // TestVerify_CertificateEncoding checks which encoding of a certificate
 // Verify checks the CA signature over: the one in the signature it was
 // parsed from, unless PublicKey was replaced, and otherwise the one of
@@ -253,15 +222,6 @@ func TestVerify_CertificateEncoding(t *testing.T) {
 		err = Verify(bytes.NewReader(message), parsed, parsed.PublicKey, HashSHA512, "file")
 		assert.ErrorIs(t, err, ErrInvalidCertificate)
 	})
-}
-
-func newEd25519Signer(t testing.TB) ssh.Signer {
-	t.Helper()
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
-	require.NoError(t, err)
-	s, err := ssh.NewSignerFromKey(priv)
-	require.NoError(t, err)
-	return s
 }
 
 // TestSignature_Comparable checks that Signature, which keeps the

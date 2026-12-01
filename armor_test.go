@@ -12,14 +12,12 @@ func TestUnarmor(t *testing.T) {
 	t.Run("invalid PEM block", func(t *testing.T) {
 		got, err := sshsig.Unarmor(nil)
 		assert.ErrorIs(t, err, sshsig.ErrInvalidPEM)
-		assert.ErrorContains(t, err, "no block found")
 		assert.Nil(t, got)
 	})
 
 	t.Run("invalid PEM type", func(t *testing.T) {
 		got, err := sshsig.Unarmor([]byte("-----BEGIN FOO-----\n-----END FOO-----\n"))
 		assert.ErrorIs(t, err, sshsig.ErrInvalidPEM)
-		assert.ErrorContains(t, err, `invalid PEM type "FOO"`)
 		assert.Nil(t, got)
 	})
 

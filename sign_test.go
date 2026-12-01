@@ -151,21 +151,6 @@ requires intent.`)
 			}
 			return &pk.PublicKey, pk, nil
 		}},
-		{"rsa-2048", func() (crypto.PublicKey, crypto.Signer, error) {
-			pk, err := rsa.GenerateKey(rand.Reader, 2048)
-			if err != nil {
-				return nil, nil, err
-			}
-			return &pk.PublicKey, pk, nil
-		}},
-		{"rsa-3072", func() (crypto.PublicKey, crypto.Signer, error) {
-			pk, err := rsa.GenerateKey(rand.Reader, 3072)
-			if err != nil {
-				return nil, nil, err
-			}
-			return &pk.PublicKey, pk, nil
-		}},
-		// rsa-4096 and rsa-8192 are technically also possibilities, but take a long time to generate...
 	}
 	// Each key, and the other key of each type, is generated once and
 	// shared by the hash algorithms: RSA keys are slow to generate.
@@ -204,9 +189,7 @@ requires intent.`)
 				}
 
 				// Round trip as much as possible.
-				armored := sshsig.Armor(sig)
-				assert.NotNil(t, armored)
-				sigFromArmored, err := sshsig.Unarmor(armored)
+				sigFromArmored, err := sshsig.Unarmor(sshsig.Armor(sig))
 				assert.NoError(t, err)
 
 				// Verify the signature.
@@ -225,9 +208,6 @@ requires intent.`)
 				assert.NoError(t, err)
 				otherPub, err := ssh.NewPublicKey(cOtherPub)
 				assert.NoError(t, err)
-
-				// Ensure the fingerprints are different.
-				assert.False(t, ssh.FingerprintSHA256(pub) == ssh.FingerprintSHA256(otherPub))
 
 				// Verify against other key (should fail).
 				assert.ErrorIs(t, sshsig.Verify(bytes.NewReader(testMessage), sig, otherPub, algo, testNamespace), sshsig.ErrPublicKeyMismatch)

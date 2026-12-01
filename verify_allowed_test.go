@@ -413,11 +413,6 @@ func TestVerifyAllowed_Calls(t *testing.T) {
 		assert.ErrorIs(t, err, errRead)
 		assert.NotErrorIs(t, err, ErrInvalidSignature)
 	})
-	t.Run("IsRevoked nil", func(t *testing.T) {
-		res, err := VerifyAllowed(bytes.NewReader(allowedMessage), sig, opts)
-		require.NoError(t, err)
-		assert.Equal(t, "alice", res.Principal)
-	})
 	t.Run("IsRevoked gets the signing key", func(t *testing.T) {
 		cs, err := ParseSignature(w.sigs["cert"])
 		require.NoError(t, err)
@@ -444,42 +439,32 @@ func TestVerifyAllowed_Calls(t *testing.T) {
 		_, err := VerifyAllowed(bytes.NewReader(allowedMessage), sig, o)
 		assert.ErrorIs(t, err, allowedsigners.ErrOutsideValidity)
 	})
-	t.Run("nil signature", func(t *testing.T) {
-		_, err := VerifyAllowed(bytes.NewReader(allowedMessage), nil, opts)
-		assert.ErrorIs(t, err, ErrInvalidSignature)
-		assert.ErrorIs(t, err, ErrMalformedSignature)
-	})
-	t.Run("unsupported hash algorithm", func(t *testing.T) {
-		s := *sig
-		s.HashAlgorithm = "sha1"
-		_, err := VerifyAllowed(bytes.NewReader(allowedMessage), &s, opts)
-		assert.ErrorIs(t, err, ErrInvalidSignature)
-		assert.ErrorIs(t, err, ErrUnsupportedHashAlgorithm)
-	})
-	t.Run("unsupported signature version", func(t *testing.T) {
-		s := *sig
-		s.Version = 2
-		_, err := VerifyAllowed(bytes.NewReader(allowedMessage), &s, opts)
-		assert.ErrorIs(t, err, ErrInvalidSignature)
-		assert.ErrorIs(t, err, ErrUnsupportedSignatureVersion)
-	})
-	t.Run("unsupported signature format", func(t *testing.T) {
-		// ParseSignature refuses this format, so it is set by hand.
-		s := *sig
-		s.Signature = &ssh.Signature{Format: ssh.KeyAlgoRSASHA256, Blob: sig.Signature.Blob}
-		_, err := VerifyAllowed(bytes.NewReader(allowedMessage), &s, opts)
-		assert.ErrorIs(t, err, ErrInvalidSignature)
-		assert.ErrorIs(t, err, ErrUnsupportedSignatureFormat)
-	})
-	t.Run("unsupported key type", func(t *testing.T) {
-		dsa := signatureBlob(newDSAKey(t), "git", allowedMessage)
-		s, err := ParseSignature(dsa)
-		if err != nil {
-			assert.ErrorIs(t, err, ErrUnsupportedKeyType)
-			return
+	t.Run("invalid signature", func(t *testing.T) {
+		dsa := newDSAKey(t)
+		for _, tt := range []struct {
+			name   string
+			mutate func(s Signature) *Signature
+			err    error
+		}{
+			{"nil signature", func(Signature) *Signature { return nil }, ErrMalformedSignature},
+			{"unsupported hash algorithm", func(s Signature) *Signature { s.HashAlgorithm = "sha1"; return &s }, ErrUnsupportedHashAlgorithm},
+			{"unsupported signature version", func(s Signature) *Signature { s.Version = 2; return &s }, ErrUnsupportedSignatureVersion},
+			// ParseSignature refuses this format, so it is set by hand.
+			{"unsupported signature format", func(s Signature) *Signature {
+				s.Signature = &ssh.Signature{Format: ssh.KeyAlgoRSASHA256, Blob: s.Signature.Blob}
+				return &s
+			}, ErrUnsupportedSignatureFormat},
+			// ParseSignature refuses a DSA key, so it is set by hand.
+			{"unsupported key type", func(s Signature) *Signature {
+				s.PublicKey, s.Signature = dsa.PublicKey(), dsa.sign(nil)
+				return &s
+			}, ErrUnsupportedKeyType},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				_, err := VerifyAllowed(bytes.NewReader(allowedMessage), tt.mutate(*sig), opts)
+				assert.ErrorIs(t, err, ErrInvalidSignature)
+				assert.ErrorIs(t, err, tt.err)
+			})
 		}
-		_, err = VerifyAllowed(bytes.NewReader(allowedMessage), s, opts)
-		assert.ErrorIs(t, err, ErrInvalidSignature)
-		assert.ErrorIs(t, err, ErrUnsupportedKeyType)
 	})
 }

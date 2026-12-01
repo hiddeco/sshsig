@@ -384,6 +384,26 @@ func newDSAKey(t testing.TB) *testKey {
 		}}
 }
 
+// newOversizedRSAKey returns an RSA key with a random modulus of exactly
+// bits bits, whose signatures are random bytes of the modulus size. It
+// is not a valid key: use it only where the size alone must refuse it.
+func newOversizedRSAKey(t testing.TB, bits int) *testKey {
+	t.Helper()
+	n, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), uint(bits-1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.SetBit(n, bits-1, 1).SetBit(n, 0, 1)
+	return &testKey{typ: ssh.KeyAlgoRSA, blob: cat(str([]byte(ssh.KeyAlgoRSA)), mpint(e65537), mpint(n)),
+		sign: func([]byte) *ssh.Signature {
+			b := make([]byte, (bits+7)/8)
+			if _, err := rand.Read(b); err != nil {
+				t.Fatal(err)
+			}
+			return &ssh.Signature{Format: ssh.KeyAlgoRSASHA512, Blob: b}
+		}}
+}
+
 // mldsaSizes are the public key and signature sizes of the ML-DSA
 // parameter sets, by key type.
 var mldsaSizes = map[string][2]int{
