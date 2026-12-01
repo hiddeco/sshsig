@@ -11,6 +11,7 @@ on:
       - README.md
   schedule:
     - cron: '55 5 * * 1-5'
+  workflow_dispatch:
 
 jobs:
   versions:
@@ -47,13 +48,30 @@ jobs:
         run: make test
 
   openssh-parity:
-    name: OpenSSH parity
-    runs-on: ubuntu-latest
+    name: OpenSSH ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
-    env:
-      OPENSSH_VERSION: 10.3p1
-      OPENSSH_MIRROR: https://cloudflare.cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest release the parity tests support:
+          # sshkeygen.ParityVersion.
+          - name: 10.3p1 (OpenSSL)
+            os: ubuntu-latest
+            version: 10.3p1
+            sha256: VmgqNruS3PS08Bb9jsjnQFm3mo3iXBXWcNcx59GORfQ=
+          # The latest release.
+          - name: 10.6p2 (OpenSSL)
+            os: ubuntu-latest
+            version: 10.6p2
+            sha256: muRIcgkM8vBrPPn/FH5/FvMJZxNAdj7S+ZJIOYrinVs=
+          # The runner's own ssh-keygen, built with LibreSSL against the
+          # macOS libc. Its version follows the runner image.
+          - name: macOS system (LibreSSL)
+            os: macos-latest
 
     steps:
       - name: Install Go
@@ -64,35 +82,51 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install OpenSSH build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libssl-dev zlib1g-dev
+      - name: Build OpenSSH
+        if: matrix.version != ''
+        uses: ./.github/actions/openssh
+        with:
+          version: ${{ matrix.version }}
+          sha256: ${{ matrix.sha256 }}
+
+      - name: Print SSH version
+        run: ssh -V
+
+      - name: Test
+        run: SSHSIG_OPENSSH_REQUIRED=1 make test
+
+  # An early warning for releases newer than the matrix above. It runs
+  # only on the schedule and on request, so it never blocks a pull
+  # request.
+  openssh-latest:
+    name: OpenSSH latest release
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Install Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.x
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Select latest portable OpenSSH release
-        if: github.event_name == 'schedule'
+        id: latest
         run: |
           version=$(git ls-remote --tags --refs https://github.com/openssh/openssh-portable.git |
             sed -nE 's|.*refs/tags/V_([0-9]+)_([0-9]+)_P([0-9]+)$|\1.\2p\3|p' |
             sort -V | tail -n 1)
           test -n "$version"
-          echo "OPENSSH_VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Download and build OpenSSH
-        working-directory: ${{ runner.temp }}
-        run: |
-          source_dir="openssh-$OPENSSH_VERSION"
-          archive="$source_dir.tar.gz"
-          curl -fsSL --output "$archive" "$OPENSSH_MIRROR/$archive"
-          if [[ "$GITHUB_EVENT_NAME" != schedule ]]; then
-            checksum=$(openssl dgst -sha256 -binary "$archive" | openssl base64 -A)
-            test "$checksum" = 'VmgqNruS3PS08Bb9jsjnQFm3mo3iXBXWcNcx59GORfQ='
-          fi
-          tar -xzf "$archive"
-          cd "$source_dir"
-          ./configure
-          make -j2 ssh ssh-keygen
-          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Build OpenSSH
+        uses: ./.github/actions/openssh
+        with:
+          version: ${{ steps.latest.outputs.version }}
 
       - name: Print SSH version
         run: ssh -V
