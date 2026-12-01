@@ -45,7 +45,9 @@ var (
 //   - ErrUnsupportedSignatureFormat if the signature algorithm is not
 //     allowed for the key, e.g. "ssh-rsa" (SHA-1) for an RSA key, or does
 //     not match the key type.
-//   - ErrUnsupportedKeyType if the key is a DSA key or certificate.
+//   - [ErrUnsupportedKeyType] if the key, or the key or certificate
+//     authority of a certificate, is of a type or size ssh-keygen does not
+//     accept, such as DSA, ML-DSA or RSA under 1024 bits.
 //   - ErrSignatureMismatch if the signature does not match the message.
 //
 // Any other error is returned while reading m.

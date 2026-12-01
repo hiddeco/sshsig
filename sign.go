@@ -82,7 +82,9 @@ func (s Signature) Marshal() []byte {
 //   - ErrUnsupportedHashAlgorithm if the hash algorithm is not supported.
 //   - ErrInvalidNamespace, together with ErrMalformedSignature, if the
 //     namespace contains a NUL byte.
-//   - ErrUnsupportedKeyType if the key is a DSA key or certificate.
+//   - [ErrUnsupportedKeyType] if the key, or the key or certificate
+//     authority of a certificate, is of a type or size ssh-keygen does not
+//     accept, such as DSA, ML-DSA or RSA under 1024 bits.
 //   - ErrUnsupportedSignatureFormat if the signature algorithm is not
 //     allowed for the key, e.g. "ssh-rsa" (SHA-1) for an RSA key, or does
 //     not match the key type.
@@ -148,8 +150,9 @@ func ParseSignature(b []byte) (*Signature, error) {
 // key, e.g. an SSH agent signing with "ssh-rsa", and an error wrapping
 // ErrMalformedSignature if the signature has trailing data.
 //
-// Sign returns an error wrapping ErrUnsupportedKeyType for DSA keys and
-// certificates.
+// Sign returns an error wrapping [ErrUnsupportedKeyType] for keys [Verify]
+// refuses on their type or size, such as DSA and ML-DSA keys, and
+// certificates of them.
 //
 // The returned Signature holds the signature over the hash of the message and
 // the metadata needed to verify it, but not the message itself.
