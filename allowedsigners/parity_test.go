@@ -410,8 +410,8 @@ func TestParity_ParseFile(t *testing.T) {
 	}
 }
 
-// stricterZone is the difference of the stricter boundParities, and of
-// the listCases that read a bound written without "Z".
+// stricterZone is the difference of the listCases that read a bound
+// written without "Z".
 const stricterZone = `a bound without "Z" counts only where every UTC offset accepts the time`
 
 // boundParity checks one bound written without "Z" against ssh-keygen in
@@ -421,45 +421,43 @@ type boundParity struct {
 	name, zone, options string
 	// at is a "Z" verify time.
 	at string
-	// stricter is set when ssh-keygen verifies at but the Entry is not
-	// definitely valid there.
-	stricter string
-	// platform is set when the reading ssh-keygen picks depends on the
-	// platform it runs on, and at lies between the readings: only the
+	// varies is set when at lies between the readings of the bound that
+	// ssh-keygen makes, depending on its version and platform: only the
 	// guarantees that hold for every reading are checked.
-	platform bool
+	varies bool
 }
 
 // boundParities cover daylight saving: the strict bounds of
 // an Entry never admit a time ssh-keygen rejects, and the lenient ones
 // admit every time it accepts.
 var boundParities = []boundParity{
-	// ssh-keygen reads 14:00 in Amsterdam as 13:00Z all year. The strict
-	// valid-before is 12:00Z in June.
+	// OpenSSH 10.5 and earlier read 14:00 in Amsterdam as 13:00Z all
+	// year, at the standard offset; 10.6 reads it at the offset in
+	// force, 12:00Z in June. The strict valid-before is 12:00Z in June.
 	{name: "valid-before, before both readings", zone: "Europe/Amsterdam",
 		options: `valid-before="202406011400"`, at: "202406011159Z"},
 	{name: "valid-before, between the readings", zone: "Europe/Amsterdam",
-		options: `valid-before="202406011400"`, at: "202406011230Z", stricter: stricterZone},
-	{name: "valid-before, at ssh-keygen's reading", zone: "Europe/Amsterdam",
-		options: `valid-before="202406011400"`, at: "202406011300Z", stricter: stricterZone},
+		options: `valid-before="202406011400"`, at: "202406011230Z", varies: true},
+	{name: "valid-before, at the later reading", zone: "Europe/Amsterdam",
+		options: `valid-before="202406011400"`, at: "202406011300Z", varies: true},
 	{name: "valid-before, after both readings", zone: "Europe/Amsterdam",
 		options: `valid-before="202406011400"`, at: "202406011301Z"},
 	{name: "valid-after, before both readings", zone: "Europe/Amsterdam",
 		options: `valid-after="202406011400"`, at: "202406011159Z"},
-	{name: "valid-after, at ssh-keygen's reading", zone: "Europe/Amsterdam",
+	{name: "valid-after, between the readings", zone: "Europe/Amsterdam",
+		options: `valid-after="202406011400"`, at: "202406011230Z", varies: true},
+	{name: "valid-after, at the later reading", zone: "Europe/Amsterdam",
 		options: `valid-after="202406011400"`, at: "202406011300Z"},
 	// Dublin flags its winter time as daylight saving, and platforms
-	// disagree on its standard offset: ssh-keygen reads 14:00 in January
-	// as 14:00Z on macOS and as 13:00Z with glibc. The strict
+	// disagree on its standard offset: ssh-keygen 10.3 reads 14:00 in
+	// January as 14:00Z on macOS and as 13:00Z with glibc. The strict
 	// valid-before is 13:00Z and the strict valid-after 14:00Z.
 	{name: "Dublin valid-before, between the readings", zone: "Europe/Dublin",
-		options: `valid-before="202401011400"`, at: "202401011330Z", platform: true},
+		options: `valid-before="202401011400"`, at: "202401011330Z", varies: true},
 	{name: "Dublin valid-after, at the later reading", zone: "Europe/Dublin",
 		options: `valid-after="202401011400"`, at: "202401011400Z"},
 	{name: "Dublin valid-after, between the readings", zone: "Europe/Dublin",
-		options: `valid-after="202401011400"`, at: "202401011359Z", platform: true},
-	{name: "valid-after, between the readings", zone: "Europe/Amsterdam",
-		options: `valid-after="202406011400"`, at: "202406011230Z"},
+		options: `valid-after="202401011400"`, at: "202401011359Z", varies: true},
 }
 
 func TestParity_Bounds(t *testing.T) {
@@ -491,12 +489,7 @@ func TestParity_Bounds(t *testing.T) {
 			} else {
 				assert.Contains(t, out, genericFailure)
 			}
-			if c.stricter != "" {
-				assert.True(t, good, "ssh-keygen rejects: %s", out)
-				assert.False(t, definitely, "a stricter case is one Go does not accept for certain")
-				return
-			}
-			if c.platform {
+			if c.varies {
 				// Whichever reading ssh-keygen picks, the Entry is not
 				// definitely valid between them, and possibly valid
 				// wherever ssh-keygen accepts (checked above).

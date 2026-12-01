@@ -266,10 +266,10 @@ type listCase struct {
 	// reason is a substring of ssh-keygen's -Y verify output for a
 	// case Authorize refuses.
 	reason string
-	// mayAccept marks a refusal that ssh-keygen may not make, without a
-	// documented difference ssh-keygen 10.3 shows: Authorize's error
-	// then wraps ErrStricter, as for a stricter case.
-	mayAccept bool
+	// varies marks a stricter case where whether ssh-keygen accepts
+	// depends on its version or platform: Authorize must refuse, and
+	// ssh-keygen may accept or refuse with reason.
+	varies bool
 	// invalidSig marks a signature check-novalidate refuses.
 	invalidSig bool
 }
@@ -463,23 +463,21 @@ var authorizeCases = []listCase{
 		principal: "a@x", at: "now", wantErr: ErrOutsideValidity, reason: "key has expired"},
 	{name: "now, valid", lines: `a@x valid-after="20200101" {signer}`,
 		principal: "a@x", at: "now", wantLine: 1},
-	// Daylight saving: ssh-keygen reads 14:00 in Amsterdam as 13:00Z;
-	// the strict valid-before is 12:00Z in June.
+	// Daylight saving: OpenSSH 10.5 and earlier read 14:00 in Amsterdam
+	// as 13:00Z, 10.6 as 12:00Z in June. The strict valid-before is
+	// 12:00Z in June.
 	{name: "Amsterdam valid-before, before both readings", zone: "Europe/Amsterdam",
 		lines: `a@x valid-before="202406011400" {signer}`, principal: "a@x", at: "202406011159Z", wantLine: 1},
-	{name: "Amsterdam valid-before, between the readings", stricter: stricterZone, zone: "Europe/Amsterdam",
-		lines: `a@x valid-before="202406011400" {signer}`, principal: "a@x", at: "202406011230Z",
-		wantErr: ErrOutsideValidity},
+	{name: "Amsterdam valid-before, between the readings", stricter: stricterZone, varies: true,
+		zone: "Europe/Amsterdam", lines: `a@x valid-before="202406011400" {signer}`, principal: "a@x",
+		at: "202406011230Z", wantErr: ErrOutsideValidity, reason: "key has expired"},
 	{name: "Amsterdam valid-before, after both readings", zone: "Europe/Amsterdam",
 		lines: `a@x valid-before="202406011400" {signer}`, principal: "a@x", at: "202406011301Z",
 		wantErr: ErrOutsideValidity, reason: "key has expired"},
-	{name: "Amsterdam valid-after, between the readings", zone: "Europe/Amsterdam",
-		lines: `a@x valid-after="202406011400" {signer}`, principal: "a@x", at: "202406011230Z",
-		wantErr: ErrOutsideValidity, reason: "key is not yet valid",
-		// The lenient valid-after takes Amsterdam's summer offset, which
-		// ssh-keygen 10.3 does not use there, but may elsewhere.
-		mayAccept: true},
-	{name: "Amsterdam valid-after, at ssh-keygen's reading", zone: "Europe/Amsterdam",
+	{name: "Amsterdam valid-after, between the readings", stricter: stricterZone, varies: true,
+		zone: "Europe/Amsterdam", lines: `a@x valid-after="202406011400" {signer}`, principal: "a@x",
+		at: "202406011230Z", wantErr: ErrOutsideValidity, reason: "key is not yet valid"},
+	{name: "Amsterdam valid-after, at the later reading", zone: "Europe/Amsterdam",
 		lines: `a@x valid-after="202406011400" {signer}`, principal: "a@x", at: "202406011300Z", wantLine: 1},
 
 	// Certificates.
@@ -570,7 +568,7 @@ func TestAuthorize(t *testing.T) {
 				assert.Nil(t, e)
 				// A stricter refusal wraps ErrStricter, except for a
 				// line ParseAll refused, which Authorize never sees.
-				wantStricter := (c.stricter != "" && c.stricter != stricterKeyParse) || c.mayAccept
+				wantStricter := c.stricter != "" && c.stricter != stricterKeyParse
 				assert.Equal(t, wantStricter, errors.Is(err, ErrStricter), "ErrStricter in %v", err)
 				return
 			}

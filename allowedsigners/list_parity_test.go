@@ -149,6 +149,12 @@ func TestParity_AllowedSigners(t *testing.T) {
 			stdout, stderr, code := world.run(t, &c, "verify", "-I", c.principal, "-n", c.ns(), "-s", world.sig(&c))
 			out := stdout + stderr
 			switch {
+			case c.varies:
+				require.Error(t, err, "a stricter case is one Go refuses")
+				if code != 0 {
+					assert.Contains(t, out, c.reason, "Authorize: %v", err)
+				}
+				t.Logf("ssh-keygen exit status %d: %s", code, out)
 			case c.stricter != "":
 				require.Error(t, err, "a stricter case is one Go refuses")
 				assert.Equal(t, 0, code, "ssh-keygen rejects: %s", out)
