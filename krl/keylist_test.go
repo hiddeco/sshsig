@@ -168,6 +168,7 @@ func TestKeyListPolicyErrors(t *testing.T) {
 		{"unsupported wire algorithm", keyLine("ssh-unknown", cat(str([]byte("ssh-unknown")), str(nil))), ErrUnsupported},
 		{"undersized RSA CA", certLine(t, certTemplate(readKey(t, "user.pub")), testRSA(t, 1023, ssh.KeyAlgoRSASHA256)), ErrUnsupported},
 		{"negative modulus", keyLine(ssh.KeyAlgoRSA, negativeRSABlob), ErrMalformed},
+		{"RSA CA with exponent 2^25+1", certLine(t, certTemplate(readKey(t, "user.pub")), testRSAExp(t, 1<<25+1)), ErrMalformed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			k, err := ParseKeyList([]byte(tc.line))

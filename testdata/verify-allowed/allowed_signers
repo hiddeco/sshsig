@@ -1,0 +1,2 @@
+alice@example.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHULU0SgfyGoL27ZP4S8dKurKe0vzq9EOivvrI94sVow
+mallory@example.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIivFszENI9yErMbHbjZ35Z+TxV/vRDAL+K86gJkDxze

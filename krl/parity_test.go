@@ -468,6 +468,11 @@ func parityCases() []parityCase {
 		binaryCase("krl sk-ed25519 CA key", func(w *parityWorld) []byte {
 			return cat(hdr, certSec(newCASigner(w.t, ssh.KeyAlgoSKED25519).PublicKey().Marshal(), sec(0x20, u64(5))))
 		}),
+		// ssh-keygen prints only the generic failure message.
+		{name: "krl RSA CA key with negative modulus", parseErr: true,
+			build: func(w *parityWorld) string {
+				return w.file(cat(hdr, certSec(negativeRSABlob, sec(0x20, u64(5)))))
+			}},
 		{name: "krl ML-DSA-44 CA key", parseErr: true,
 			build: func(w *parityWorld) string {
 				return w.file(cat(hdr, certSec(mldsaBlob(w.t, ssh.KeyAlgoMLDSA44), sec(0x20, u64(5)))))
@@ -516,6 +521,10 @@ func parityCases() []parityCase {
 			build: func(w *parityWorld) string {
 				c := certTemplate(newRawRSA(2048, []byte{4}))
 				return w.file([]byte(certLine(w.t, c, testSigner(w.t)) + "\n"))
+			}},
+		{name: "list certificate from RSA CA with exponent 2^25+1", stricter: true, parseErr: true,
+			revoked: otherAll, build: func(w *parityWorld) string {
+				return w.file([]byte(certLine(w.t, certTemplate(w.keys["other"]), testRSAExp(w.t, 1<<25+1)) + "\n"))
 			}},
 		binaryCase("krl RSA CA key with exponent 4", func(*parityWorld) []byte {
 			return cat(hdr, certSec(rsaBlobE(2048, []byte{4}), sec(0x20, u64(5))))

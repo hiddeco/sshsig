@@ -12,8 +12,8 @@ import (
 )
 
 var (
-	// ErrMissingNamespace is returned by Sign if the namespace value is
-	// missing.
+	// ErrMissingNamespace is returned by Sign and VerifyAllowed if the
+	// namespace value is missing.
 	ErrMissingNamespace = errors.New("missing namespace")
 
 	// ErrInvalidNamespace is returned when a namespace contains a NUL byte.
@@ -38,11 +38,26 @@ func checkNamespace(namespace string) error {
 }
 
 // Signature represents the SSH signature of a message. It can be marshaled
-// into an SSH wire format using Marshal, or into an armored (PEM) format using
-// Armor.
+// into an SSH wire format using [Signature.Marshal], or into an armored (PEM)
+// format using [Armor].
 //
-// Manual construction of this type is not recommended. Use ParseSignature or
-// Unarmor instead to retrieve a Signature from a wire or armored (PEM) format.
+// Manual construction of this type is not recommended. Use [ParseSignature]
+// or [Unarmor] instead to retrieve a Signature from a wire or armored (PEM)
+// format.
+//
+// A Signature returned by [ParseSignature] or [Unarmor] keeps the public
+// key exactly as it was encoded, which may differ from PublicKey.Marshal: a
+// certificate can be signed by its certificate authority over an encoding
+// that [golang.org/x/crypto/ssh] does not write. [Signature.Marshal], and
+// the check of a certificate's signature in [Verify], use those bytes while
+// they still encode PublicKey. A Signature built by hand, or whose
+// PublicKey was replaced or changed since, uses PublicKey.Marshal instead.
+//
+// The encoding of a signature is not unique: the same signature can be
+// encoded in more than one way that [Verify] and ssh-keygen accept, e.g. an
+// RSA signature with or without its leading zero bytes. Identify a
+// verified signature by the message, key and namespace it verified for,
+// not by its encoding, when deduplicating, caching or blocking signatures.
 type Signature struct {
 	// Version is the version of the signature format.
 	// It currently supports version 1, any other value will be rejected with
@@ -57,35 +72,64 @@ type Signature struct {
 	HashAlgorithm HashAlgorithm
 	// Signature is the SSH signature of the hash of the message.
 	Signature *ssh.Signature
+
+	// publicKey is the wire encoding of PublicKey in the signature it was
+	// parsed from, if any. It is a string to keep Signature comparable.
+	publicKey string
 }
 
-// Marshal returns the Signature in SSH wire format.
+// publicKeyBytes returns the wire encoding of s.PublicKey: the bytes it was
+// parsed from if they still encode it, and otherwise PublicKey.Marshal.
+func (s Signature) publicKeyBytes() []byte {
+	b := s.PublicKey.Marshal()
+	if s.publicKey == "" || s.publicKey == string(b) {
+		return b
+	}
+	// The encodings differ, because the parsed one is not canonical, or
+	// because PublicKey was replaced or changed since.
+	raw := []byte(s.publicKey)
+	if p, err := ssh.ParsePublicKey(raw); err == nil && bytes.Equal(p.Marshal(), b) {
+		return raw
+	}
+	return b
+}
+
+// Marshal returns the Signature in SSH wire format. The public key is
+// encoded as described on [Signature].
 func (s Signature) Marshal() []byte {
 	return blob{
 		Version:       s.Version,
-		PublicKey:     string(s.PublicKey.Marshal()),
+		PublicKey:     string(s.publicKeyBytes()),
 		Namespace:     s.Namespace,
 		HashAlgorithm: s.HashAlgorithm.String(),
 		Signature:     string(ssh.Marshal(s.Signature)),
 	}.Marshal()
 }
 
-// ParseSignature parses a signature in SSH wire format into a Signature.
+// ParseSignature parses a signature in SSH wire format into a [Signature].
 // It checks the signature against the requirements of the protocol, but does
-// not verify it: use Verify for that.
+// not verify it: use [Verify] for that.
 //
 // ParseSignature returns an error wrapping:
-//   - ErrMalformedSignature if b cannot be decoded, or has trailing data.
-//   - ErrInvalidMagicPreamble, together with ErrMalformedSignature, if b does
-//     not start with the magic preamble "SSHSIG".
-//   - ErrUnsupportedSignatureVersion if the version is not supported.
-//   - ErrUnsupportedHashAlgorithm if the hash algorithm is not supported.
-//   - ErrInvalidNamespace, together with ErrMalformedSignature, if the
+//   - [ErrMalformedSignature] if b cannot be decoded, or has trailing data.
+//   - [ErrInvalidMagicPreamble], together with [ErrMalformedSignature], if b
+//     does not start with the magic preamble “SSHSIG”.
+//   - [ErrUnsupportedSignatureVersion] if the version is not supported.
+//   - [ErrUnsupportedHashAlgorithm] if the hash algorithm is not supported.
+//   - [ErrInvalidNamespace], together with [ErrMalformedSignature], if the
 //     namespace contains a NUL byte.
-//   - ErrUnsupportedKeyType if the key is a DSA key or certificate.
-//   - ErrUnsupportedSignatureFormat if the signature algorithm is not
-//     allowed for the key, e.g. "ssh-rsa" (SHA-1) for an RSA key, or does
+//   - [ErrUnsupportedKeyType] if the key, or the key or certificate
+//     authority of a certificate, is of a type or size ssh-keygen does not
+//     accept, such as DSA, ML-DSA or RSA under 1024 bits.
+//   - [ErrUnsupportedSignatureFormat] if the signature algorithm is not
+//     allowed for the key, e.g. “ssh-rsa” (SHA-1) for an RSA key, or does
 //     not match the key type.
+//
+// ParseSignature does not limit the size of b. Callers that read
+// signatures from untrusted sources should limit how much they read, e.g.
+// with [io.LimitReader]. RSA keys are accepted up to 16384 bits, and a
+// signature by such a key takes many times longer to verify than one by a
+// 2048-bit or Ed25519 key.
 func ParseSignature(b []byte) (*Signature, error) {
 	// Like OpenSSH, check the magic preamble before decoding anything else, so
 	// any input that does not start with it is reported as such.
@@ -124,41 +168,44 @@ func ParseSignature(b []byte) (*Signature, error) {
 		Namespace:     sig.Namespace,
 		HashAlgorithm: HashAlgorithm(sig.HashAlgorithm),
 		Signature:     &sshSig,
+		publicKey:     sig.PublicKey,
 	}, nil
 }
 
-// Sign generates a signature of the message from the io.Reader using the
-// given ssh.Signer private key. The signature hash is computed using the provided
-// HashAlgorithm.
+// Sign generates a signature of the message from the [io.Reader] using the
+// given [ssh.Signer] private key. The signature hash is computed using the
+// provided [HashAlgorithm].
 //
 // The purpose of the namespace value is to specify an unambiguous interpretation
 // domain for the signature, e.g. file signing. This prevents cross-protocol
 // attacks caused by signatures intended for one domain being accepted
-// in another. The namespace must not be empty, or ErrMissingNamespace will be
-// returned, and must not contain a NUL byte, or an error wrapping
-// ErrInvalidNamespace will be returned.
+// in another. The namespace must not be empty, or [ErrMissingNamespace] will
+// be returned, and must not contain a NUL byte, or an error wrapping
+// [ErrInvalidNamespace] will be returned.
 //
 // When the signer is an RSA key or an RSA certificate, the signature algorithm
-// is "rsa-sha2-256" for HashSHA256 and "rsa-sha2-512" for HashSHA512, as
-// OpenSSH does. The signer must then implement ssh.AlgorithmSigner, or an
-// error is returned.
+// is “rsa-sha2-256” for [HashSHA256] and “rsa-sha2-512” for [HashSHA512],
+// as OpenSSH does. The signer must then implement [ssh.AlgorithmSigner], or
+// an error is returned.
 //
-// Sign returns an error wrapping ErrUnsupportedSignatureFormat if the signer
-// returns a signature with an algorithm the protocol does not allow for the
-// key, e.g. an SSH agent signing with "ssh-rsa", and an error wrapping
-// ErrMalformedSignature if the signature has trailing data.
+// Sign returns an error wrapping [ErrUnsupportedSignatureFormat] if the
+// signer returns a signature with an algorithm the protocol does not allow
+// for the key, e.g. an SSH agent signing with “ssh-rsa”, and an error
+// wrapping [ErrMalformedSignature] if the signature has trailing data.
 //
-// Sign returns an error wrapping ErrUnsupportedKeyType for DSA keys and
-// certificates.
+// Sign returns an error wrapping [ErrUnsupportedKeyType] for keys [Verify]
+// refuses on their type or size, such as DSA and ML-DSA keys, and
+// certificates of them.
 //
-// The returned Signature holds the signature over the hash of the message and
+// The returned [Signature] holds the signature over the hash of the message and
 // the metadata needed to verify it, but not the message itself.
 func Sign(m io.Reader, signer ssh.Signer, h HashAlgorithm, namespace string) (*Signature, error) {
 	return SignWithRand(m, crand.Reader, signer, h, namespace)
 }
 
-// SignWithRand is like Sign, but uses the provided rand io.Reader to create any
-// necessary random values. Most callers likely want to use Sign instead.
+// SignWithRand is like [Sign], but uses the provided rand [io.Reader] to
+// create any necessary random values. Most callers likely want to use Sign
+// instead.
 func SignWithRand(m, rand io.Reader, signer ssh.Signer, h HashAlgorithm, namespace string) (*Signature, error) {
 	if namespace == "" {
 		// xref: https://github.com/openssh/openssh-portable/blob/V_9_2_P1/PROTOCOL.sshsig#L57

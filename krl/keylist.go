@@ -10,6 +10,7 @@ import (
 	"golang.org/x/crypto/cryptobyte"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/hiddeco/sshsig/internal/keyalgo"
 	"github.com/hiddeco/sshsig/internal/sshcert"
 )
 
@@ -81,13 +82,8 @@ func parseListedKey(declared string, blob []byte) (ssh.PublicKey, error) {
 	if declared != string(typ) {
 		return nil, fmt.Errorf("%w: key type %q does not match %q", ErrMalformed, declared, typ)
 	}
-	switch declared {
-	case ssh.CertAlgoRSAv01, ssh.CertAlgoED25519v01, ssh.CertAlgoECDSA256v01, ssh.CertAlgoECDSA384v01,
-		ssh.CertAlgoECDSA521v01, ssh.CertAlgoSKED25519v01, ssh.CertAlgoSKECDSA256v01:
-	default:
-		if _, ok := keyAlgos[declared]; !ok {
-			return nil, fmt.Errorf("%w: key type %q", ErrUnsupported, declared)
-		}
+	if !keyalgo.Allowed(declared) && !keyalgo.AllowedCert(declared) {
+		return nil, fmt.Errorf("%w: key type %q", ErrUnsupported, declared)
 	}
 	key, err := ssh.ParsePublicKey(blob)
 	if err != nil {
@@ -100,7 +96,7 @@ func parseListedKey(declared string, blob []byte) (ssh.PublicKey, error) {
 		if err := checkKey(cert.Key, 0, "certified key"); err != nil {
 			return nil, err
 		}
-		if err := checkKey(cert.SignatureKey, rsaMinBits, "CA key"); err != nil {
+		if err := checkKey(cert.SignatureKey, keyalgo.RSAMinBits, "CA key"); err != nil {
 			return nil, err
 		}
 		if err := checkCertificate(cert); err != nil {

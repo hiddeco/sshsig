@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/hiddeco/sshsig/internal/keyalgo"
 )
 
 // skFieldsLen is the length of the flags (1 byte) and counter (4 bytes) of
@@ -12,8 +14,16 @@ import (
 const skFieldsLen = 5
 
 var (
-	// ErrUnsupportedKeyType is returned for DSA keys and certificates. DSA is
-	// limited to SHA-1, and OpenSSH no longer supports it.
+	// ErrUnsupportedKeyType is returned for a key of a type or size that
+	// ssh-keygen does not accept for signatures, and for a certificate of
+	// such a key or from such a certificate authority. ssh-keygen accepts
+	// Ed25519, ECDSA (P-256, P-384, P-521) and RSA keys of 1024 bits or
+	// more, their security key types and their certificates; it refuses
+	// DSA, which is limited to SHA-1, and ML-DSA. A key that
+	// golang.org/x/crypto/ssh does not parse is reported as
+	// ErrMalformedSignature instead: an RSA key over 16384 bits, a
+	// certificate from a DSA certificate authority, and one from an ML-DSA
+	// certificate authority before Go 1.27.
 	ErrUnsupportedKeyType = errors.New("unsupported key type")
 
 	// ErrUnsupportedSignatureFormat is returned when the signature algorithm
@@ -70,8 +80,8 @@ func checkSignatureForType(keyType string, sig *ssh.Signature) error {
 
 // checkKeyType returns an error wrapping ErrUnsupportedKeyType if b, a
 // public key in wire format, is of a type this package does not support. It
-// looks at the name of the type only, as golang.org/x/crypto/ssh cannot
-// parse such keys.
+// looks at the name of the type only, as golang.org/x/crypto/ssh does not
+// parse such keys, or, for ML-DSA, only from Go 1.27.
 func checkKeyType(b []byte) error {
 	var key struct {
 		Name string
@@ -81,11 +91,28 @@ func checkKeyType(b []byte) error {
 		// Left to parsing the key.
 		return nil
 	}
-	switch key.Name {
-	case ssh.InsecureKeyAlgoDSA, ssh.InsecureCertAlgoDSAv01:
+	if !keyalgo.Allowed(key.Name) && !keyalgo.AllowedCert(key.Name) {
 		return fmt.Errorf("%w %q", ErrUnsupportedKeyType, key.Name)
 	}
 	return nil
+}
+
+// checkKey returns an error if k, the parsed plain key or CA key of a
+// signature as named by role, is of a type or size ssh-keygen does not
+// accept, wrapping ErrUnsupportedKeyType, or is an RSA key with a negative
+// modulus, which ssh-keygen refuses as malformed.
+func checkKey(k ssh.PublicKey, role string) error {
+	err := keyalgo.CheckKey(k, keyalgo.RSAMinBits)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, keyalgo.ErrMalformed):
+		return fmt.Errorf("%s: %w", role, err)
+	case !keyalgo.Allowed(k.Type()):
+		return fmt.Errorf("%w %q for %s", ErrUnsupportedKeyType, k.Type(), role)
+	default:
+		return fmt.Errorf("%w: %s: %w", ErrUnsupportedKeyType, role, err)
+	}
 }
 
 // plainKeyType returns the type of pub, or the type of the certified key if
@@ -110,7 +137,13 @@ func plainKeyType(pub ssh.PublicKey) (string, error) {
 		return "", fmt.Errorf("parse %q public key: %w", pub.Type(), err)
 	}
 	if cert, ok := p.(*ssh.Certificate); ok {
-		return cert.Key.Type(), nil
+		if err := checkKey(cert.SignatureKey, "certificate authority"); err != nil {
+			return "", err
+		}
+		p = cert.Key
+	}
+	if err := checkKey(p, "key"); err != nil {
+		return "", err
 	}
 	return p.Type(), nil
 }

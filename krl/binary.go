@@ -2,16 +2,18 @@ package krl
 
 import (
 	"bytes"
-	"crypto/rsa"
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math/big"
 	"math/bits"
 
 	"golang.org/x/crypto/cryptobyte"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/hiddeco/sshsig/internal/keyalgo"
 )
 
 const (
@@ -37,24 +39,6 @@ const (
 	certKeyID        = 0x23
 	certExtension    = 0x39
 )
-
-// RSA modulus size limits in bits. The minimum applies only to CA keys.
-const (
-	rsaMinBits = 1024
-	rsaMaxBits = 16384
-)
-
-// keyAlgos is the set of supported plain key types, including CA keys
-// and the keys embedded in certificates.
-var keyAlgos = map[string]struct{}{
-	ssh.KeyAlgoRSA:        {},
-	ssh.KeyAlgoECDSA256:   {},
-	ssh.KeyAlgoECDSA384:   {},
-	ssh.KeyAlgoECDSA521:   {},
-	ssh.KeyAlgoSKECDSA256: {},
-	ssh.KeyAlgoED25519:    {},
-	ssh.KeyAlgoSKED25519:  {},
-}
 
 // ParseBinary parses a binary OpenSSH key revocation list.
 // Errors wrap [ErrMalformed] or [ErrUnsupported].
@@ -272,33 +256,36 @@ func parseCAKey(blob []byte) (ssh.PublicKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: CA key: %w", ErrMalformed, err)
 	}
-	if _, ok := keyAlgos[string(algo)]; !ok {
+	if !keyalgo.Allowed(string(algo)) {
 		return nil, fmt.Errorf("%w: CA key type %q", ErrUnsupported, algo)
 	}
 	pub, err := ssh.ParsePublicKey(blob)
 	if err != nil {
 		if modulus, ok := unparsedRSA(blob); ok {
-			return nil, checkRSAModulus(modulus, rsaMinBits, "CA key")
+			return nil, checkRSAModulus(modulus, keyalgo.RSAMinBits, "CA key")
 		}
 		return nil, fmt.Errorf("%w: CA key: %w", ErrMalformed, err)
 	}
-	if err := checkKey(pub, rsaMinBits, "CA key"); err != nil {
+	if err := checkKey(pub, keyalgo.RSAMinBits, "CA key"); err != nil {
 		return nil, err
 	}
 	return pub, nil
 }
 
 // checkKey rejects a plain key of a type ssh-keygen does not load, and an
-// RSA key with a negative modulus or a size outside the given bounds.
+// RSA key with a negative modulus or one of under minRSABits or over
+// [keyalgo.RSAMaxBits] bits, with an error wrapping [ErrUnsupported] or,
+// for a negative modulus, [ErrMalformed]. role names the key in the error.
 func checkKey(key ssh.PublicKey, minRSABits int, role string) error {
-	if _, ok := keyAlgos[key.Type()]; !ok {
-		return fmt.Errorf("%w: %s type %q", ErrUnsupported, role, key.Type())
+	err := keyalgo.CheckKey(key, minRSABits)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, keyalgo.ErrMalformed):
+		return fmt.Errorf("%w: %s: %w", ErrMalformed, role, err)
+	default:
+		return fmt.Errorf("%w: %s: %w", ErrUnsupported, role, err)
 	}
-	if key.Type() == ssh.KeyAlgoRSA {
-		modulus := key.(ssh.CryptoPublicKey).CryptoPublicKey().(*rsa.PublicKey).N
-		return checkRSAModulus(modulus, minRSABits, role)
-	}
-	return nil
 }
 
 // checkRSAModulus rejects a negative RSA modulus, and one with a size
@@ -309,7 +296,7 @@ func checkRSAModulus(modulus *big.Int, minBits int, role string) error {
 	if modulus.Sign() < 0 {
 		return fmt.Errorf("%w: %s: negative RSA modulus", ErrMalformed, role)
 	}
-	if n := modulus.BitLen(); n < minBits || n > rsaMaxBits {
+	if n := modulus.BitLen(); n < minBits || n > keyalgo.RSAMaxBits {
 		return fmt.Errorf("%w: %s: RSA modulus of %d bits", ErrUnsupported, role, n)
 	}
 	return nil
@@ -339,7 +326,7 @@ func unparsedRSA(blob []byte) (modulus *big.Int, ok bool) {
 		return nil, false
 	}
 	modulus = mpintValue(n)
-	if modulus.BitLen() > rsaMaxBits {
+	if modulus.BitLen() > keyalgo.RSAMaxBits {
 		// x/crypto refuses the modulus before it looks at the exponent.
 		return nil, false
 	}

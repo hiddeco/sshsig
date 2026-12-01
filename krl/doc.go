@@ -6,7 +6,8 @@
 // and [ParseKeyList] for a plain list of public keys.
 // Both parsers reject the entire input on error.
 //
-// The package applies stricter rules than ssh-keygen in four cases.
+// The package refuses four edge cases that ssh-keygen accepts, which
+// [github.com/hiddeco/sshsig] lists with those of the other packages:
 //
 //   - Binary KRL signature sections are unsupported.
 //   - A certificate cannot serve as a CA key in a binary KRL.

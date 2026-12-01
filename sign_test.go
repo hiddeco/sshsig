@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 	"testing"
 	"testing/iotest"
 
@@ -166,9 +167,15 @@ requires intent.`)
 		}},
 		// rsa-4096 and rsa-8192 are technically also possibilities, but take a long time to generate...
 	}
+	// Each key, and the other key of each type, is generated once and
+	// shared by the hash algorithms: RSA keys are slow to generate.
+	others := make([]func() (crypto.PublicKey, crypto.Signer, error), len(keyTypes))
+	for i, key := range keyTypes {
+		keyTypes[i].generate, others[i] = generateOnce(key.generate), generateOnce(key.generate)
+	}
 
 	for _, algo := range sshsig.SupportedHashAlgorithms() {
-		for _, key := range keyTypes {
+		for i, key := range keyTypes {
 			t.Run(fmt.Sprintf("%s-%s", algo, key.name), func(t *testing.T) {
 				// Make test go brrrr...
 				t.Parallel()
@@ -214,7 +221,7 @@ requires intent.`)
 				assert.ErrorIs(t, sshsig.Verify(bytes.NewReader(testMessage), sig, pub, oppositeAlgorithm(algo), testNamespace), sshsig.ErrHashAlgorithmMismatch)
 
 				// Generate a second key to verify (and fail) with.
-				cOtherPub, _, err := key.generate()
+				cOtherPub, _, err := others[i]()
 				assert.NoError(t, err)
 				otherPub, err := ssh.NewPublicKey(cOtherPub)
 				assert.NoError(t, err)
@@ -230,6 +237,23 @@ requires intent.`)
 				assert.ErrorIs(t, sshsig.Verify(bytes.NewReader(testMessage), sig, pub, algo, otherNamespace), sshsig.ErrNamespaceMismatch)
 			})
 		}
+	}
+}
+
+// generateOnce returns a function that calls generate once and returns
+// its results every time.
+func generateOnce(generate func() (crypto.PublicKey, crypto.Signer, error)) func() (crypto.PublicKey, crypto.Signer, error) {
+	type key struct {
+		pub    crypto.PublicKey
+		signer crypto.Signer
+	}
+	once := sync.OnceValues(func() (key, error) {
+		pub, signer, err := generate()
+		return key{pub, signer}, err
+	})
+	return func() (crypto.PublicKey, crypto.Signer, error) {
+		k, err := once()
+		return k.pub, k.signer, err
 	}
 }
 

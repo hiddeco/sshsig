@@ -24,6 +24,8 @@ func Armor(s *Signature) []byte {
 // Unarmor decodes a PEM-encoded signature into a Signature. It returns an
 // error wrapping ErrInvalidPEM if the PEM block is missing or of the wrong
 // type, or the error from ParseSignature if parsing the signature fails.
+//
+// Like [ParseSignature], Unarmor does not limit the size of b.
 func Unarmor(b []byte) (*Signature, error) {
 	p, _ := pem.Decode(b)
 	if p == nil {

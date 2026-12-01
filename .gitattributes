@@ -1,1 +1,2 @@
 krl/testdata/*.krl binary
+testdata/verify-allowed/* -text
