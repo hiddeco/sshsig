@@ -10,10 +10,11 @@ import (
 const PEMType = "SSH SIGNATURE"
 
 // ErrInvalidPEM is returned when the input holds no PEM block, or its first
-// block is not of type PEMType.
+// block is not of type [PEMType].
 var ErrInvalidPEM = errors.New("invalid PEM")
 
-// Armor returns a PEM-encoded Signature. It does not perform any validation.
+// Armor returns a PEM-encoded [Signature]. It does not perform any
+// validation.
 func Armor(s *Signature) []byte {
 	return pem.EncodeToMemory(&pem.Block{
 		Type:  PEMType,
@@ -21,9 +22,9 @@ func Armor(s *Signature) []byte {
 	})
 }
 
-// Unarmor decodes a PEM-encoded signature into a Signature. It returns an
-// error wrapping ErrInvalidPEM if the PEM block is missing or of the wrong
-// type, or the error from ParseSignature if parsing the signature fails.
+// Unarmor decodes a PEM-encoded signature into a [Signature]. It returns an
+// error wrapping [ErrInvalidPEM] if the PEM block is missing or of the wrong
+// type, or the error from [ParseSignature] if parsing the signature fails.
 //
 // Like [ParseSignature], Unarmor does not limit the size of b.
 func Unarmor(b []byte) (*Signature, error) {

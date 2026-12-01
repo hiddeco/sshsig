@@ -14,7 +14,7 @@ import (
 var (
 	// ErrMissingPrincipal is returned by VerifyAllowed if the principal
 	// value is missing. “ssh-keygen -Y verify -I ""” may match the empty
-	// principal, with “*” or an empty element that is not last in a
+	// principal, with "*" or an empty element that is not last in a
 	// line's principals; VerifyAllowed refuses it instead.
 	ErrMissingPrincipal = errors.New("missing principal")
 
@@ -28,8 +28,8 @@ var (
 	ErrRevoked = errors.New("key is revoked")
 )
 
-// signatureErrors are the errors of Verify that VerifyAllowed wraps in
-// ErrInvalidSignature: those about the signature, not about reading the
+// signatureErrors are the errors of [Verify] that [VerifyAllowed] wraps in
+// [ErrInvalidSignature]: those about the signature, not about reading the
 // message or the hash implementations linked into the binary.
 var signatureErrors = []error{
 	ErrMalformedSignature,
@@ -56,16 +56,17 @@ type VerifyOptions struct {
 	IsRevoked func(ssh.PublicKey) bool
 
 	// Principal is the identity the signing key must be authorized to sign as.
-	// It must be non-empty. List.FindPrincipals returns candidates for a key.
+	// It must be non-empty. allowedsigners.List.FindPrincipals returns
+	// candidates for a key.
 	Principal string
 
 	// Namespace is the namespace the signature must be made for, such as
-	// “git” or “file”. It is required.
+	// "git" or "file". It is required.
 	Namespace string
 
 	// Time is the instant at which the validity periods of the allowed
 	// signers entries and certificates are evaluated, as given to
-	// “ssh-keygen -Y verify” with “-O verify-time” and a “Z” suffix.
+	// “ssh-keygen -Y verify” with “-O verify-time” and a "Z" suffix.
 	// The zero Time means now.
 	Time time.Time
 }

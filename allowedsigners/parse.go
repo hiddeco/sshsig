@@ -26,11 +26,11 @@ var errMissingKey = fmt.Errorf("%w: missing key", ErrMalformedEntry)
 // an error wrapping [ErrMalformedEntry]. It returns [io.EOF] when no
 // entry remains.
 //
-// // Lines end in LF; a CR before it, and any blanks, are ignored, and the
+// Lines end in LF; a CR before it, and any blanks, are ignored, and the
 // final newline is optional. A NUL byte ends its line. Fields are
 // separated by spaces and tabs. A line whose first non-blank character
-// is “#” is a comment; after the key, the rest of the line is the
-// comment, “#” or not.
+// is "#" is a comment; after the key, the rest of the line is the
+// comment, "#" or not.
 //
 // See the package documentation for differences from ssh-keygen.
 func Parse(in []byte, opts *ParseOptions) (e *Entry, rest []byte, err error) {
@@ -57,7 +57,7 @@ func Parse(in []byte, opts *ParseOptions) (e *Entry, rest []byte, err error) {
 	return nil, in, io.EOF
 }
 
-// maxErrorText is the longest line text a ParseError keeps.
+// maxErrorText is the longest line text a [ParseError] keeps.
 const maxErrorText = 256
 
 // List is the entries of an allowed_signers file, in file order.
@@ -73,7 +73,7 @@ type ParseError struct {
 	Err error
 }
 
-// Error returns “allowedsigners: line N: ” followed by the reason.
+// Error returns "allowedsigners: line N: " followed by the reason.
 func (e *ParseError) Error() string {
 	if e.Err == nil {
 		return fmt.Sprintf("allowedsigners: line %d", e.Line)
@@ -97,7 +97,7 @@ func (e *ParseError) Unwrap() error { return e.Err }
 // ParseAll does not limit the input size or line length. Use
 // [io.LimitReader] to bound the amount read from r.
 //
-// // If reading r fails, ParseAll returns a nil List and that error.
+// If reading r fails, ParseAll returns a nil List and that error.
 func ParseAll(r io.Reader, opts *ParseOptions) (List, error) {
 	br := bufio.NewReader(r)
 	var (
@@ -131,7 +131,7 @@ func ParseAll(r io.Reader, opts *ParseOptions) (List, error) {
 }
 
 // readLine appends the next line of br to buf and returns it, without
-// its LF. It returns io.EOF when no line is left; the last line need not
+// its LF. It returns [io.EOF] when no line is left; the last line need not
 // end in LF.
 func readLine(br *bufio.Reader, buf []byte) ([]byte, error) {
 	for {

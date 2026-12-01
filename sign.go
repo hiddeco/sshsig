@@ -27,7 +27,7 @@ var (
 	ErrInvalidNamespace = errors.New("invalid namespace")
 )
 
-// checkNamespace returns an error wrapping ErrInvalidNamespace if namespace
+// checkNamespace returns an error wrapping [ErrInvalidNamespace] if namespace
 // contains a NUL byte. Code that handles the namespace as a C string would
 // read only the part before it.
 func checkNamespace(namespace string) error {
@@ -113,7 +113,7 @@ func (s Signature) Marshal() []byte {
 // ParseSignature returns an error wrapping:
 //   - [ErrMalformedSignature] if b cannot be decoded, or has trailing data.
 //   - [ErrInvalidMagicPreamble], together with [ErrMalformedSignature], if b
-//     does not start with the magic preamble “SSHSIG”.
+//     does not start with the magic preamble "SSHSIG".
 //   - [ErrUnsupportedSignatureVersion] if the version is not supported.
 //   - [ErrUnsupportedHashAlgorithm] if the hash algorithm is not supported.
 //   - [ErrInvalidNamespace], together with [ErrMalformedSignature], if the
@@ -122,7 +122,7 @@ func (s Signature) Marshal() []byte {
 //     authority of a certificate, is of a type or size ssh-keygen does not
 //     accept, such as DSA, ML-DSA or RSA under 1024 bits.
 //   - [ErrUnsupportedSignatureFormat] if the signature algorithm is not
-//     allowed for the key, e.g. “ssh-rsa” (SHA-1) for an RSA key, or does
+//     allowed for the key, e.g. "ssh-rsa" (SHA-1) for an RSA key, or does
 //     not match the key type.
 //
 // ParseSignature does not limit the size of b. Callers that read
@@ -184,13 +184,13 @@ func ParseSignature(b []byte) (*Signature, error) {
 // [ErrInvalidNamespace] will be returned.
 //
 // When the signer is an RSA key or an RSA certificate, the signature algorithm
-// is “rsa-sha2-256” for [HashSHA256] and “rsa-sha2-512” for [HashSHA512],
+// is "rsa-sha2-256" for [HashSHA256] and "rsa-sha2-512" for [HashSHA512],
 // as OpenSSH does. The signer must then implement [ssh.AlgorithmSigner], or
 // an error is returned.
 //
 // Sign returns an error wrapping [ErrUnsupportedSignatureFormat] if the
 // signer returns a signature with an algorithm the protocol does not allow
-// for the key, e.g. an SSH agent signing with “ssh-rsa”, and an error
+// for the key, e.g. an SSH agent signing with "ssh-rsa", and an error
 // wrapping [ErrMalformedSignature] if the signature has trailing data.
 //
 // Sign returns an error wrapping [ErrUnsupportedKeyType] for keys [Verify]

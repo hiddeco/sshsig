@@ -15,7 +15,7 @@
 //
 // See [github.com/hiddeco/sshsig] for differences from ssh-keygen.
 //
-// // The methods of [List] do not modify it or its entries, so a List may
+// The methods of [List] do not modify it or its entries, so a List may
 // be used from several goroutines at once as long as none of them
 // modifies it. The parsers may be called concurrently.
 //

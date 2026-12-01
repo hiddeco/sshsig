@@ -44,7 +44,7 @@ var (
 // either supported hash algorithm. Use [VerifyAllowed] to check the signer
 // against an allowed signers list.
 //
-// // Verify returns an error wrapping:
+// Verify returns an error wrapping:
 //   - [ErrMalformedSignature] if sig, sig.PublicKey or sig.Signature is nil,
 //     or the encoding of sig.PublicKey or sig.Signature is invalid.
 //   - [ErrUnsupportedSignatureVersion] if sig.Version is not supported.
@@ -56,7 +56,7 @@ var (
 //     cannot be used.
 //   - [ErrHashAlgorithmMismatch] if h does not equal sig.HashAlgorithm.
 //   - [ErrUnsupportedSignatureFormat] if the signature algorithm is not
-//     allowed for the key, e.g. “ssh-rsa” (SHA-1) for an RSA key, or does
+//     allowed for the key, e.g. "ssh-rsa" (SHA-1) for an RSA key, or does
 //     not match the key type.
 //   - [ErrUnsupportedKeyType] if the key, or the key or certificate
 //     authority of a certificate, is of a type or size ssh-keygen does not
@@ -75,7 +75,7 @@ var (
 //
 // See the package documentation for differences from ssh-keygen.
 //
-// // The namespace specifies an unambiguous interpretation domain for the
+// The namespace specifies an unambiguous interpretation domain for the
 // signature, e.g. file signing. This prevents cross-protocol attacks caused by
 // signatures intended for one domain being accepted in another. Unlike [Sign],
 // Verify accepts an empty namespace to allow verification of signatures
@@ -143,10 +143,10 @@ func Verify(m io.Reader, sig *Signature, pub ssh.PublicKey, h HashAlgorithm, nam
 	return nil
 }
 
-// checkCertificate returns an error wrapping ErrInvalidCertificate if the
-// public key of sig is a certificate of an unknown type, or one whose
+// checkCertificate returns an error wrapping [ErrInvalidCertificate] if
+// the public key of sig is a certificate of an unknown type, or one whose
 // signature by its certificate authority does not verify over the
-// certificate's encoding as described on Signature.
+// certificate's encoding as described on [Signature].
 func checkCertificate(sig *Signature) error {
 	b := sig.publicKeyBytes()
 	p, err := ssh.ParsePublicKey(b)

@@ -142,8 +142,8 @@ func parseHashes(data []byte, size int, add func([]byte)) error {
 	return nil
 }
 
-// parseExtension parses an extension section or subsection and returns
-// ErrUnsupported if it is critical. Any non-zero is_critical byte counts as
+// parseExtension parses an extension section or subsection and returns an
+// error wrapping [ErrUnsupported] if it is critical. Any non-zero is_critical byte counts as
 // true, as ssh-keygen treats it.
 func parseExtension(data []byte) error {
 	r := cryptobyte.String(data)

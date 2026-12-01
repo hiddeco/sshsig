@@ -78,7 +78,7 @@ func checkSignatureForType(keyType string, sig *ssh.Signature) error {
 	return nil
 }
 
-// checkKeyType returns an error wrapping ErrUnsupportedKeyType if b, a
+// checkKeyType returns an error wrapping [ErrUnsupportedKeyType] if b, a
 // public key in wire format, is of a type this package does not support. It
 // looks at the name of the type only, as golang.org/x/crypto/ssh does not
 // parse such keys, or, for ML-DSA, only from Go 1.27.
@@ -99,7 +99,7 @@ func checkKeyType(b []byte) error {
 
 // checkKey returns an error if k, the parsed plain key or CA key of a
 // signature as named by role, is of a type or size ssh-keygen does not
-// accept, wrapping ErrUnsupportedKeyType, or is an RSA key with a negative
+// accept, wrapping [ErrUnsupportedKeyType], or is an RSA key with a negative
 // modulus, which ssh-keygen refuses as malformed.
 func checkKey(k ssh.PublicKey, role string) error {
 	err := keyalgo.CheckKey(k, keyalgo.RSAMinBits)
@@ -120,10 +120,10 @@ func checkKey(k ssh.PublicKey, role string) error {
 // to certificates of that type.
 //
 // pub is parsed from its wire format first, as it may hold a certificate
-// without being an *ssh.Certificate (e.g. a key of an SSH agent), or report
-// a type that does not match its contents. plainKeyType returns an error if
-// it cannot be parsed, or an error wrapping ErrUnsupportedKeyType if it is of
-// a type this package does not support.
+// without being an [*ssh.Certificate] (e.g. a key of an SSH agent), or
+// report a type that does not match its contents. plainKeyType returns an
+// error if it cannot be parsed, or an error wrapping [ErrUnsupportedKeyType]
+// if it is of a type this package does not support.
 func plainKeyType(pub ssh.PublicKey) (string, error) {
 	if cert, ok := pub.(*ssh.Certificate); ok && (cert.Key == nil || cert.SignatureKey == nil) {
 		return "", errors.New("incomplete certificate: missing key or signature key")

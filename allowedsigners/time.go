@@ -113,8 +113,9 @@ func parseTimestamp(s string, loc *time.Location) (timestamp, error) {
 const maxCachedOffsets = 1024
 
 // offsetKey identifies a cached result of sampleYearOffsets. Locations
-// are compared by pointer: a *time.Location never changes, but two loaded
-// separately (each time.LoadLocation call returns a new one) are cached
+// are compared by pointer: a [*time.Location] never changes, but two
+// loaded separately (each [time.LoadLocation] call returns a new one) are
+// cached
 // separately.
 type offsetKey struct {
 	loc  *time.Location
@@ -134,7 +135,7 @@ var offsetCache struct {
 }
 
 // yearOffsets returns the smallest and largest UTC offset, in seconds,
-// that loc (nil means time.Local) has at any instant from 1 December of
+// that loc (nil means [time.Local]) has at any instant from 1 December of
 // the year before year to 1 February of the year after, which covers
 // values that normalise into a neighbouring year (day 00, second 60).
 // Results are cached per location and year; see offsetCache.
