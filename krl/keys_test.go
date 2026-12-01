@@ -6,11 +6,13 @@ package krl
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/dsa" //nolint:staticcheck // DSA keys are test input that must be refused.
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha1"
+	"crypto/sha512"
 	"encoding/base64"
 	"errors"
 	"io"
@@ -116,6 +118,52 @@ func testRSA(t testing.TB, bits int, algo string) ssh.Signer {
 		t.Fatal(err)
 	}
 	return as
+}
+
+// rsaExpSigner is a 2048-bit RSA signer with any exponent, which
+// golang.org/x/crypto/ssh refuses to make. It signs with rsa-sha2-512.
+type rsaExpSigner struct{ k *rsa.PrivateKey }
+
+// testRSAExp returns a fresh rsaExpSigner with exponent e.
+func testRSAExp(t testing.TB, e int) ssh.Signer {
+	t.Helper()
+	E, one := big.NewInt(int64(e)), big.NewInt(1)
+	prime := func() *big.Int {
+		for {
+			p, err := rand.Prime(rand.Reader, 1024)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if new(big.Int).GCD(nil, nil, E, new(big.Int).Sub(p, one)).Cmp(one) == 0 {
+				return p
+			}
+		}
+	}
+	for {
+		p, q := prime(), prime()
+		n := new(big.Int).Mul(p, q)
+		if p.Cmp(q) == 0 || n.BitLen() != 2048 {
+			continue
+		}
+		phi := new(big.Int).Mul(new(big.Int).Sub(p, one), new(big.Int).Sub(q, one))
+		k := &rsa.PrivateKey{PublicKey: rsa.PublicKey{N: n, E: e},
+			D: new(big.Int).ModInverse(E, phi), Primes: []*big.Int{p, q}}
+		k.Precompute()
+		return rsaExpSigner{k}
+	}
+}
+
+func (s rsaExpSigner) PublicKey() ssh.PublicKey {
+	return rawKey{ssh.KeyAlgoRSA, cat(str([]byte(ssh.KeyAlgoRSA)), mpint(big.NewInt(int64(s.k.E))), mpint(s.k.N))}
+}
+
+func (s rsaExpSigner) Sign(rand io.Reader, data []byte) (*ssh.Signature, error) {
+	h := sha512.Sum512(data)
+	sig, err := rsa.SignPKCS1v15(rand, s.k, crypto.SHA512, h[:])
+	if err != nil {
+		return nil, err
+	}
+	return &ssh.Signature{Format: ssh.KeyAlgoRSASHA512, Blob: sig}, nil
 }
 
 // testCertSigner returns a signer whose public key is a certificate.
