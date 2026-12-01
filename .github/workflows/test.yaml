@@ -45,3 +45,57 @@ jobs:
 
       - name: Test
         run: make test
+
+  openssh-parity:
+    name: OpenSSH parity
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      OPENSSH_VERSION: 10.3p1
+      OPENSSH_MIRROR: https://cloudflare.cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable
+
+    steps:
+      - name: Install Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.x
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install OpenSSH build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev zlib1g-dev
+
+      - name: Select latest portable OpenSSH release
+        if: github.event_name == 'schedule'
+        run: |
+          version=$(git ls-remote --tags --refs https://github.com/openssh/openssh-portable.git |
+            sed -nE 's|.*refs/tags/V_([0-9]+)_([0-9]+)_P([0-9]+)$|\1.\2p\3|p' |
+            sort -V | tail -n 1)
+          test -n "$version"
+          echo "OPENSSH_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Download and build OpenSSH
+        working-directory: ${{ runner.temp }}
+        run: |
+          source_dir="openssh-$OPENSSH_VERSION"
+          archive="$source_dir.tar.gz"
+          curl -fsSL --output "$archive" "$OPENSSH_MIRROR/$archive"
+          if [[ "$GITHUB_EVENT_NAME" != schedule ]]; then
+            checksum=$(openssl dgst -sha256 -binary "$archive" | openssl base64 -A)
+            test "$checksum" = 'VmgqNruS3PS08Bb9jsjnQFm3mo3iXBXWcNcx59GORfQ='
+          fi
+          tar -xzf "$archive"
+          cd "$source_dir"
+          ./configure
+          make -j2 ssh ssh-keygen
+          echo "$PWD" >> "$GITHUB_PATH"
+
+      - name: Print SSH version
+        run: ssh -V
+
+      - name: Test
+        run: SSHSIG_OPENSSH_REQUIRED=1 make test
