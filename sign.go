@@ -12,8 +12,8 @@ import (
 )
 
 var (
-	// ErrMissingNamespace is returned by Sign if the namespace value is
-	// missing.
+	// ErrMissingNamespace is returned by Sign and VerifyAllowed if the
+	// namespace value is missing.
 	ErrMissingNamespace = errors.New("missing namespace")
 
 	// ErrInvalidNamespace is returned when a namespace contains a NUL byte.
