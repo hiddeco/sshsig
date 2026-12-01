@@ -75,6 +75,16 @@ func TestParseKeyList(t *testing.T) {
 		{"RSA 512-bit key", keyLine(ssh.KeyAlgoRSA, rsaBlobE(512, e65537)) + "\n", nil, false},
 		{"RSA 16384-bit key", keyLine(ssh.KeyAlgoRSA, rsaBlobE(16384, e65537)) + "\n", nil, false},
 		{"RSA 16385-bit key", keyLine(ssh.KeyAlgoRSA, rsaBlobE(16385, e65537)) + "\n", nil, true},
+		// x/crypto cannot parse these keys and IsRevoked reports them as
+		// revoked, so the lines are checked and skipped.
+		{"RSA key with exponent 4 before a valid key", keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, []byte{4})) + "\n" + user, []string{"user.pub", "user-cert.pub"}, false},
+		{"RSA key with exponent 2^25+1", keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, []byte{2, 0, 0, 1})) + "\n", nil, false},
+		{"RSA key with exponent 2^33+1", keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, []byte{2, 0, 0, 0, 1})) + "\n", nil, false},
+		{"RSA key with empty exponent", keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, nil)) + "\n", nil, false},
+		{"RSA key with exponent 1", keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, []byte{1})) + "\n", nil, false},
+		{"RSA key with negative exponent", keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, []byte{0x80, 0, 1})) + "\n", nil, true},
+		{"RSA key with exponent 4 and 16385 bits", keyLine(ssh.KeyAlgoRSA, rsaBlobE(16385, []byte{4})) + "\n", nil, true},
+		{"RSA key with exponent 4 and trailing data", keyLine(ssh.KeyAlgoRSA, cat(rsaBlobE(2048, []byte{4}), []byte{0})) + "\n", nil, true},
 		{"certificate signed in Go", goCert + "\n", []string{"user.pub", "user-cert.pub"}, false},
 		{"certificate with flipped signature", keyLine(goCertType, flip(goCertBlob, -1, 0x01)) + "\n", nil, true},
 		{"certificate with flipped nonce", keyLine(goCertType, flip(goCertBlob, 40, 0x01)) + "\n", nil, true},

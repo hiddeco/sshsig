@@ -356,8 +356,10 @@ func handBuilt(t testing.TB) []handBuiltCase {
 		{name: "signature section", krl: cat(hdr, sec(0x02, str(other)), []byte{0x04}, str(ca), str(make([]byte, 64))), wantErr: ErrUnsupported, stricter: true},
 		{name: "signature section cut short", krl: cat(hdr, []byte{0x04}, str(ca)), wantErr: ErrUnsupported},
 		{name: "CA key is a certificate", krl: cat(hdr, certSec(userCert, serial5)), wantErr: ErrUnsupported, stricter: true},
-		{name: "RSA CA key with exponent 4", krl: cat(hdr, certSec(rsaBlobE(2048, []byte{4}), serial5)), wantErr: ErrMalformed, stricter: true},
-		{name: "RSA CA key with exponent 2^25+1", krl: cat(hdr, certSec(rsaBlobE(2048, []byte{2, 0, 0, 1}), serial5)), wantErr: ErrMalformed, stricter: true},
+		{name: "RSA CA key with negative exponent", krl: cat(hdr, certSec(rsaBlobE(2048, []byte{0x80, 0, 1}), serial5)), wantErr: ErrMalformed},
+		{name: "RSA CA key with exponent 4 and serial 0", krl: cat(hdr, certSec(rsaBlobE(2048, []byte{4}), sec(0x20, u64(0)))), wantErr: ErrMalformed},
+		{name: "RSA CA key with exponent 4 and 1023 bits", krl: cat(hdr, certSec(rsaBlobE(1023, []byte{4}), serial5)), wantErr: ErrUnsupported},
+		{name: "RSA CA key with exponent 4 and unknown subsection", krl: cat(hdr, certSec(rsaBlobE(2048, []byte{4}), sec(0x40))), wantErr: ErrUnsupported},
 
 		// Accepted.
 		{name: "terminated key ID", krl: cat(hdr, certSec(ca, sec(0x23, str([]byte("alice-cert\x00"))))), certRevoked: true},
@@ -390,6 +392,12 @@ func handBuilt(t testing.TB) []handBuiltCase {
 		{name: "RSA CA key with non-minimal exponent", krl: cat(hdr, certSec(caRSANonCanonical, serial5)), cert: "user3-cert.pub", certRevoked: true},
 		{name: "explicit RSA CA key with non-minimal exponent", krl: cat(hdr, sec(0x02, str(caRSANonCanonical))), cert: "user3-cert.pub"},
 		{name: "certificate section without subsections", krl: cat(hdr, certSec(ca))},
+		// x/crypto cannot parse these CA keys; IsRevoked revokes every
+		// certificate from them, so the sections are checked and skipped.
+		{name: "RSA CA key with exponent 4", krl: cat(hdr, certSec(rsaBlobE(2048, []byte{4}), serial5))},
+		{name: "RSA CA key with exponent 2^25+1", krl: cat(hdr, certSec(rsaBlobE(2048, []byte{2, 0, 0, 1}), serial5))},
+		{name: "RSA CA key with empty exponent", krl: cat(hdr, certSec(rsaBlobE(2048, nil), serial5))},
+		{name: "RSA CA key with exponent 4 and a revoked key", krl: cat(hdr, certSec(rsaBlobE(2048, []byte{4}), serial5), sec(0x02, str(user))), certRevoked: true, plainRevoked: true},
 		{name: "certificate section reserved non-empty", krl: cat(hdr, sec(0x01, str(ca), str([]byte("junk")), serial5)), certRevoked: true},
 		{name: "two certificate sections for one CA", krl: cat(hdr, certSec(ca, sec(0x20, u64(7))), certSec(ca, serial5)), certRevoked: true},
 		{name: "empty serial list", krl: cat(hdr, certSec(ca, sec(0x20)))},

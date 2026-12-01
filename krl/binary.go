@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"math/big"
 	"math/bits"
 
 	"golang.org/x/crypto/cryptobyte"
@@ -60,6 +61,12 @@ var keyAlgos = map[string]struct{}{
 //
 // Unknown section types, unknown certificate subsection types, critical
 // extensions, and signature sections are unsupported.
+//
+// A certificate section whose CA key is an RSA key with an exponent
+// golang.org/x/crypto/ssh cannot parse (under 3, even, or over 24 bits) is
+// checked like any other but has no effect, as [KRL.IsRevoked] reports
+// every certificate from such a CA as revoked. ssh-keygen loads such a
+// section.
 func ParseBinary(b []byte) (*KRL, error) {
 	r := cryptobyte.String(b)
 	var magic uint64
@@ -199,24 +206,29 @@ func (k *KRL) parseCertificates(data []byte) error {
 	if _, err := readString(&r, "reserved"); err != nil {
 		return fmt.Errorf("%w: certificate section: %w", ErrMalformed, err)
 	}
-	var issuer string
-	if len(ca) > 0 {
-		pub, err := parseCAKey(ca)
-		if err != nil {
-			return err
-		}
-		// Store the canonical encoding: the blob may encode the same key
-		// differently, for example with non-minimal mpints.
-		issuer = string(pub.Marshal())
-	}
-
-	if k.certs == nil {
-		k.certs = make(map[string]*certScope)
-	}
-	s := k.certs[issuer]
-	if s == nil {
+	var s *certScope
+	switch pub, err := parseCAKey(ca); {
+	case err != nil:
+		return err
+	case pub == nil && len(ca) > 0:
+		// A CA key x/crypto cannot parse: check the subsections, but
+		// keep none, as IsRevoked revokes every certificate from it.
 		s = &certScope{}
-		k.certs[issuer] = s
+	default:
+		// Store the canonical encoding: the blob may encode the same key
+		// differently, for example with non-minimal mpints. An empty CA
+		// key applies to any CA.
+		var issuer string
+		if pub != nil {
+			issuer = string(pub.Marshal())
+		}
+		if k.certs == nil {
+			k.certs = make(map[string]*certScope)
+		}
+		if s = k.certs[issuer]; s == nil {
+			s = &certScope{}
+			k.certs[issuer] = s
+		}
 	}
 
 	for !r.Empty() {
@@ -248,8 +260,13 @@ func (k *KRL) parseCertificates(data []byte) error {
 }
 
 // parseCAKey parses the CA key of a certificate section. It rejects a key
-// that ssh-keygen would refuse, and a certificate used as a CA key.
+// that ssh-keygen would refuse, and a certificate used as a CA key. It
+// returns a nil key and no error for an empty blob, which stands for any
+// CA, and for an RSA key ssh-keygen loads but x/crypto cannot parse.
 func parseCAKey(blob []byte) (ssh.PublicKey, error) {
+	if len(blob) == 0 {
+		return nil, nil
+	}
 	r := cryptobyte.String(blob)
 	algo, err := readString(&r, "key type")
 	if err != nil {
@@ -260,6 +277,9 @@ func parseCAKey(blob []byte) (ssh.PublicKey, error) {
 	}
 	pub, err := ssh.ParsePublicKey(blob)
 	if err != nil {
+		if modulus, ok := unparsedRSA(blob); ok {
+			return nil, checkRSAModulus(modulus, rsaMinBits, "CA key")
+		}
 		return nil, fmt.Errorf("%w: CA key: %w", ErrMalformed, err)
 	}
 	if err := checkKey(pub, rsaMinBits, "CA key"); err != nil {
@@ -276,17 +296,69 @@ func checkKey(key ssh.PublicKey, minRSABits int, role string) error {
 	}
 	if key.Type() == ssh.KeyAlgoRSA {
 		modulus := key.(ssh.CryptoPublicKey).CryptoPublicKey().(*rsa.PublicKey).N
-		// BitLen measures the absolute value. OpenSSH rejects a negative
-		// mpint even when its magnitude would pass the size check.
-		if modulus.Sign() < 0 {
-			return fmt.Errorf("%w: %s: negative RSA modulus", ErrMalformed, role)
-		}
-		n := modulus.BitLen()
-		if n < minRSABits || n > rsaMaxBits {
-			return fmt.Errorf("%w: %s: RSA modulus of %d bits", ErrUnsupported, role, n)
-		}
+		return checkRSAModulus(modulus, minRSABits, role)
 	}
 	return nil
+}
+
+// checkRSAModulus rejects a negative RSA modulus, and one with a size
+// outside the given bounds.
+func checkRSAModulus(modulus *big.Int, minBits int, role string) error {
+	// BitLen measures the absolute value. OpenSSH rejects a negative
+	// mpint even when its magnitude would pass the size check.
+	if modulus.Sign() < 0 {
+		return fmt.Errorf("%w: %s: negative RSA modulus", ErrMalformed, role)
+	}
+	if n := modulus.BitLen(); n < minBits || n > rsaMaxBits {
+		return fmt.Errorf("%w: %s: RSA modulus of %d bits", ErrUnsupported, role, n)
+	}
+	return nil
+}
+
+// unparsedRSA reports whether blob is an RSA public key that ssh-keygen
+// loads but golang.org/x/crypto/ssh does not parse, because its exponent
+// is under 3, even, or over 24 bits. ssh-keygen loads any exponent that
+// is not negative. unparsedRSA returns the modulus, which the caller
+// checks as for any RSA key.
+//
+// Nothing is lost by skipping such a key: [KRL.IsRevoked] reports every
+// key it cannot parse as revoked, and so every certificate of or from
+// such a key.
+func unparsedRSA(blob []byte) (modulus *big.Int, ok bool) {
+	r := cryptobyte.String(blob)
+	typ, err := readString(&r, "key type")
+	if err != nil || string(typ) != ssh.KeyAlgoRSA {
+		return nil, false
+	}
+	e, err := readString(&r, "exponent")
+	if err != nil || len(e) > 0 && e[0]&0x80 != 0 {
+		return nil, false
+	}
+	n, err := readString(&r, "modulus")
+	if err != nil || !r.Empty() {
+		return nil, false
+	}
+	modulus = mpintValue(n)
+	if modulus.BitLen() > rsaMaxBits {
+		// x/crypto refuses the modulus before it looks at the exponent.
+		return nil, false
+	}
+	if exp := new(big.Int).SetBytes(e); exp.BitLen() <= 24 && exp.Int64() >= 3 && exp.Bit(0) == 1 {
+		// x/crypto parses this exponent, so the key failed for another
+		// reason.
+		return nil, false
+	}
+	return modulus, true
+}
+
+// mpintValue returns the value of the SSH mpint b, a two's complement
+// big-endian integer.
+func mpintValue(b []byte) *big.Int {
+	v := new(big.Int).SetBytes(b)
+	if len(b) > 0 && b[0]&0x80 != 0 {
+		v.Sub(v, new(big.Int).Lsh(big.NewInt(1), uint(8*len(b))))
+	}
+	return v
 }
 
 func (s *certScope) parseSerialList(data []byte) error {

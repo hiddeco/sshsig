@@ -66,3 +66,31 @@ func TestIsRevoked_WrappedRSA(t *testing.T) {
 		})
 	}
 }
+
+// TestIsRevoked_UnparsedRSA checks what makes skipping an RSA key with an
+// exponent x/crypto cannot parse safe: IsRevoked reports such a key, and
+// any certificate of it or from it, as revoked, listed or not.
+func TestIsRevoked_UnparsedRSA(t *testing.T) {
+	listed := newRawRSA(2048, []byte{4})
+	k, err := ParseKeyList([]byte(pubLine(listed) + "\n"))
+	require.NoError(t, err)
+
+	unlisted := newRawRSA(2048, []byte{2, 0, 0, 1})
+	sig := &ssh.Signature{Format: ssh.KeyAlgoRSASHA512, Blob: make([]byte, 256)}
+	certOf := certTemplate(unlisted)
+	certOf.SignatureKey, certOf.Signature = readKey(t, "ca.pub"), sig
+	certFrom := certTemplate(readKey(t, "other.pub"))
+	certFrom.SignatureKey, certFrom.Signature = unlisted, sig
+
+	for name, key := range map[string]ssh.PublicKey{
+		"listed key":                listed,
+		"unlisted key":              unlisted,
+		"certificate of it":         &agent.Key{Format: certOf.Type(), Blob: certOf.Marshal()},
+		"certificate from it":       &agent.Key{Format: certFrom.Type(), Blob: certFrom.Marshal()},
+		"certificate value from it": certFrom,
+		"certificate value of it":   certOf,
+	} {
+		require.True(t, k.IsRevoked(key), name)
+	}
+	require.False(t, k.IsRevoked(readKey(t, "user.pub")))
+}

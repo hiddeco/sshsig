@@ -21,6 +21,10 @@ var keyListBase64 = base64.StdEncoding.Strict()
 //
 // An invalid or unsupported entry rejects the whole list with an error
 // wrapping [ErrMalformed] or [ErrUnsupported] and identifying the line.
+// A line holding an RSA key with an exponent golang.org/x/crypto/ssh
+// cannot parse (under 3, even, or over 24 bits) is skipped instead, as
+// ssh-keygen loads it: [KRL.IsRevoked] reports such a key, and any
+// certificate of it, as revoked.
 func ParseKeyList(b []byte) (*KRL, error) {
 	k := &KRL{}
 	for n := 1; len(b) > 0; n++ {
@@ -49,7 +53,9 @@ func ParseKeyList(b []byte) (*KRL, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w (key list line %d)", err, n)
 		}
-		k.addKey(key.Marshal())
+		if key != nil {
+			k.addKey(key.Marshal())
+		}
 	}
 	return k, nil
 }
@@ -57,7 +63,9 @@ func ParseKeyList(b []byte) (*KRL, error) {
 // parseListedKey checks the announced type against the wire type before
 // parsing, so unsupported algorithms can be reported even if ssh cannot
 // decode them. RSA signature algorithm names are valid text-file aliases.
-// For a listed certificate, it returns the certified key to revoke.
+// For a listed certificate, it returns the certified key to revoke. It
+// returns a nil key and no error for an RSA key ssh-keygen loads but
+// x/crypto cannot parse.
 func parseListedKey(declared string, blob []byte) (ssh.PublicKey, error) {
 	switch declared {
 	case ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512:
@@ -83,6 +91,9 @@ func parseListedKey(declared string, blob []byte) (ssh.PublicKey, error) {
 	}
 	key, err := ssh.ParsePublicKey(blob)
 	if err != nil {
+		if modulus, ok := unparsedRSA(blob); ok {
+			return nil, checkRSAModulus(modulus, 0, "key")
+		}
 		return nil, fmt.Errorf("%w: %v", ErrMalformed, err)
 	}
 	if cert, ok := key.(*ssh.Certificate); ok {
