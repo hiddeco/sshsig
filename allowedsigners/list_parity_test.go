@@ -89,14 +89,14 @@ func newListWorld(t *testing.T) *listWorld {
 // run runs ssh-keygen -Y <mode> -f <c's file> args for c, with a Runner
 // of the subtest t, in c's zone, and with -Overify-time unless c.at is
 // "now". With a signature in args, check-novalidate must accept it
-// first, unless c.invalidSig.
+// first.
 func (w *listWorld) run(t *testing.T, c *listCase, mode string, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	r := sshkeygen.New(t)
 	if c.zone != "" {
 		r.TZ = c.zone
 	}
-	if i := slices.Index(args, "-s"); i >= 0 && !c.invalidSig {
+	if i := slices.Index(args, "-s"); i >= 0 {
 		_, stderr, code := r.Run(parityMessage, "-Y", "check-novalidate", "-n", c.ns(), "-s", args[i+1])
 		require.Equal(t, 0, code, "check-novalidate: %s", stderr)
 	}

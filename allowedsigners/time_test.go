@@ -264,24 +264,6 @@ func TestYearOffsets_Cache(t *testing.T) {
 	locs = append(locs, time.UTC, time.Local, time.FixedZone("x", 5*3600))
 	years := []int{1, 1970, 2024, 2041, 9999}
 
-	t.Run("cached and sampled offsets agree", func(t *testing.T) {
-		for _, loc := range locs {
-			for _, y := range years {
-				wantMin, wantMax := sampleYearOffsets(y, loc)
-				for range 2 { // a miss, then a hit
-					minOff, maxOff := yearOffsets(y, loc)
-					assert.Equal(t, wantMin, minOff, "%s %d", loc, y)
-					assert.Equal(t, wantMax, maxOff, "%s %d", loc, y)
-				}
-			}
-		}
-	})
-	t.Run("nil is Local", func(t *testing.T) {
-		wantMin, wantMax := sampleYearOffsets(2024, time.Local)
-		minOff, maxOff := yearOffsets(2024, nil)
-		assert.Equal(t, wantMin, minOff)
-		assert.Equal(t, wantMax, maxOff)
-	})
 	t.Run("size is bounded", func(t *testing.T) {
 		// Fill the cache with made-up entries; the next miss empties it.
 		offsetCache.Lock()

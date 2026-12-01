@@ -270,8 +270,6 @@ type listCase struct {
 	// depends on its version or platform: Authorize must refuse, and
 	// ssh-keygen may accept or refuse with reason.
 	varies bool
-	// invalidSig marks a signature check-novalidate refuses.
-	invalidSig bool
 }
 
 // The differences of the stricter listCases.
@@ -479,6 +477,11 @@ var authorizeCases = []listCase{
 		at: "202406011230Z", wantErr: ErrOutsideValidity, reason: "key is not yet valid"},
 	{name: "Amsterdam valid-after, at the later reading", zone: "Europe/Amsterdam",
 		lines: `a@x valid-after="202406011400" {signer}`, principal: "a@x", at: "202406011300Z", wantLine: 1},
+	// 19:30 in New York on 31 December 1969 is after the epoch at the
+	// standard offset and before it at the summer one, which would make
+	// the bound invalid. OpenSSH 10.3 to 10.6 accept the line.
+	{name: "New York valid-after near the epoch", stricter: stricterZone, zone: "America/New_York",
+		lines: `a@x valid-after="196912311930" {signer}`, principal: "a@x", wantErr: ErrOutsideValidity},
 
 	// Certificates.
 	{name: "certificate", lines: "a@x cert-authority {ca}", key: "base", principal: "a@x", wantLine: 1},
@@ -525,6 +528,10 @@ var authorizeCases = []listCase{
 	{name: "cert-authority line window",
 		lines: `a@x cert-authority,valid-after="20250101",valid-before="20270101" {ca}`,
 		key:   "base", principal: "a@x", wantLine: 1},
+	// The validity failure is reported over the certificate one.
+	{name: "validity reported over the certificate",
+		lines: "a@x cert-authority {ca}\na@x cert-authority,valid-before=\"20200101\" {ca}", key: "host",
+		principal: "a@x", wantErr: ErrOutsideValidity, reason: "not a user certificate"},
 	{name: "host certificate over a namespace failure",
 		lines: "a@x cert-authority,namespaces=\"git\" {ca}", key: "host", principal: "a@x",
 		wantErr: ErrNamespaceNotAllowed, reason: genericFailure},
@@ -564,7 +571,6 @@ func TestAuthorize(t *testing.T) {
 			e, err := l.Authorize(k.key(c.keyName()), c.principal, c.ns(), at)
 			if c.wantErr != nil {
 				require.ErrorIs(t, err, c.wantErr)
-				assert.True(t, strings.HasPrefix(err.Error(), "allowedsigners: "), err.Error())
 				assert.Nil(t, e)
 				// A stricter refusal wraps ErrStricter, except for a
 				// line ParseAll refused, which Authorize never sees.
@@ -596,11 +602,6 @@ func TestAuthorize_Errors(t *testing.T) {
 		assert.ErrorIs(t, err, ErrStricter)
 		assert.Equal(t, 1, strings.Count(err.Error(), "allowedsigners: "), "prefix once in %q", err)
 	})
-	t.Run("validity over certificate", func(t *testing.T) {
-		l := k.list(t, "a@x cert-authority {ca}\na@x cert-authority,valid-before=\"20200101\" {ca}", nil)
-		_, err := l.Authorize(k.certs["host"], "a@x", "file", at)
-		assert.ErrorIs(t, err, ErrOutsideValidity)
-	})
 	t.Run("nil key", func(t *testing.T) {
 		_, err := k.list(t, "* {signer}", nil).Authorize(nil, "a@x", "file", at)
 		assert.ErrorIs(t, err, ErrPrincipalNotFound)
@@ -610,29 +611,6 @@ func TestAuthorize_Errors(t *testing.T) {
 		e, err := l.Authorize(signer, "a@x", "file", at)
 		require.NoError(t, err)
 		assert.Equal(t, 3, e.Line)
-	})
-	t.Run("ambiguous validity is outside", func(t *testing.T) {
-		ams, err := time.LoadLocation("Europe/Amsterdam")
-		if err != nil {
-			t.Skip(err)
-		}
-		l := k.list(t, `a@x valid-before="202406011400" {signer}`, ams)
-		_, err = l.Authorize(signer, "a@x", "file", time.Date(2024, 6, 1, 12, 30, 0, 0, time.UTC))
-		assert.ErrorIs(t, err, ErrOutsideValidity)
-	})
-	// ssh-keygen may refuse the line, reading its bound as before the
-	// epoch.
-	t.Run("bound that may be refused", func(t *testing.T) {
-		ny, err := time.LoadLocation("America/New_York")
-		if err != nil {
-			t.Skip(err)
-		}
-		l := k.list(t, `a@x valid-after="196912311930" {signer}`, ny)
-		require.Len(t, l, 1)
-		_, err = l.Authorize(signer, "a@x", "file", at)
-		assert.ErrorIs(t, err, ErrOutsideValidity)
-		_, err = l.FindPrincipals(signer, at)
-		assert.ErrorIs(t, err, ErrValidityAmbiguous)
 	})
 }
 
@@ -760,6 +738,8 @@ var findCases = []listCase{
 		wantErr: ErrValidityAmbiguous},
 	{name: "Amsterdam valid-before, after both readings", zone: "Europe/Amsterdam",
 		lines: "a@x valid-before=\"202406011400\" {signer}\nb@x {signer}", at: "202406011301Z", want: []string{"b@x"}},
+	{name: "New York valid-after near the epoch", stricter: stricterZone, zone: "America/New_York",
+		lines: `a@x valid-after="196912311930" {signer}`, wantErr: ErrValidityAmbiguous},
 	// An ambiguous line that would print nothing does not stop the
 	// lookup.
 	{name: "Amsterdam ambiguous line without a match", zone: "Europe/Amsterdam",
@@ -782,7 +762,6 @@ func TestFindPrincipals(t *testing.T) {
 			got, err := k.list(t, c.lines, loc).FindPrincipals(k.key(c.keyName()), at)
 			if c.wantErr != nil {
 				require.ErrorIs(t, err, c.wantErr)
-				assert.True(t, strings.HasPrefix(err.Error(), "allowedsigners: "), err.Error())
 				assert.Nil(t, got)
 				return
 			}

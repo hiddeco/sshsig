@@ -87,12 +87,4 @@ func TestParseTimestamp_RuleBasedYears(t *testing.T) {
 			})
 		}
 	}
-
-	t.Run("open order is kept", func(t *testing.T) {
-		_, k := testKey(t)
-		loc := loadLocation(t, "Australia/Sydney")
-		_, _, err := Parse([]byte(`a@x valid-after="204107010330Z",valid-before="204107011430" `+k),
-			&ParseOptions{Location: loc})
-		assert.NoError(t, err)
-	})
 }

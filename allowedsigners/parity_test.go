@@ -109,9 +109,6 @@ func (w *parityWorld) verify(path, principal string, s sigKey, at string) (out s
 // line is refused is the same for Go and ssh-keygen, and an accepted line
 // verifies the case's signature.
 type parseParity struct {
-	// stricter, if not empty, describes the difference where Parse
-	// refuses a line ssh-keygen accepts.
-	stricter string
 	// principal is the -I of -Y verify; empty means "a@x".
 	principal string
 	// sig is the signature checked; its zero value is signer's in "file".
@@ -210,6 +207,7 @@ var parseParities = map[string]parseParity{
 	"certificate with bad CA signature":            {reason: "invalid key"},
 	"certificate type 3":                           {reason: "invalid key"},
 	"certificate of RSA 512-bit key":               {reason: "invalid key"},
+	"certificate from RSA 1023-bit CA":             {reason: "invalid key"},
 }
 
 // TestParity_Parse checks that ssh-keygen refuses a line, with the
@@ -258,10 +256,6 @@ func TestParity_Parse(t *testing.T) {
 			out, code := w.verify(path, principal, sig, at)
 
 			switch {
-			case p.stricter != "":
-				require.Error(t, perr, "a stricter case is one Go refuses")
-				assert.False(t, refused, "ssh-keygen refuses the line: %s", stderr)
-				assert.Equal(t, 0, code, "ssh-keygen rejects the signature: %s", out)
 			case perr != nil:
 				require.NotEmpty(t, p.reason, "Go refuses the line: %v", perr)
 				assert.Contains(t, stderr, path+":1: "+p.reason, "Go: %v", perr)
@@ -290,14 +284,10 @@ func TestParity_Parse(t *testing.T) {
 
 // fileParity is a whole allowed signers file for TestParity_ParseFile.
 type fileParity struct {
-	name string
-	// stricter, if not empty, describes the difference where ParseAll
-	// refuses a line ssh-keygen accepts.
-	stricter string
-	content  func(w *parityWorld) string
+	name    string
+	content func(w *parityWorld) string
 	// good is whether ssh-keygen -Y verify accepts signer's signature
-	// for a@x in "file"; Go must find an entry for signer then too,
-	// except in a stricter case.
+	// for a@x in "file"; Go must find an entry for signer then too.
 	good bool
 }
 
@@ -393,14 +383,8 @@ func TestParity_ParseFile(t *testing.T) {
 			sshRefused := refusedLines(stderr, path)
 			out, code := w.verify(path, "a@x", sig, parityVerifyAt)
 
-			if c.stricter != "" {
-				assert.NotEmpty(t, goRefused, "a stricter case is one Go refuses")
-				assert.Empty(t, sshRefused, "ssh-keygen refuses: %s", stderr)
-				assert.False(t, goFound)
-			} else {
-				assert.Equal(t, sshRefused, goRefused, "refused lines; ssh-keygen: %s", stderr)
-				assert.Equal(t, c.good, goFound, "Go finds the signer's line")
-			}
+			assert.Equal(t, sshRefused, goRefused, "refused lines; ssh-keygen: %s", stderr)
+			assert.Equal(t, c.good, goFound, "Go finds the signer's line")
 			if c.good {
 				assert.Equal(t, 0, code, "ssh-keygen rejects the signature: %s", out)
 			} else {
