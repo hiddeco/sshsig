@@ -20,11 +20,32 @@ Compared to other implementations, this library does all the following:
   compatibility with loose implementations. An empty `namespace` only matches
   signatures created with an empty `namespace`; it does not skip the namespace
   check.
-- Rejects DSA keys, which are no longer supported by OpenSSH.
+- Accepts only the key types and sizes `ssh-keygen` accepts, so DSA and
+  ML-DSA keys, and RSA keys under 1024 bits, are rejected.
+- Checks the certificate authority's signature of a certificate that made a
+  signature, as `ssh-keygen -Y check-novalidate` does.
 - Provides `Armor` and `Unarmor` functions to encode/decode the signature
   to/from an (armored) PEM format.
 
 For more information about the use of this library, see the [Go Reference][godoc].
+
+## Allowed signers and revocation
+
+This library can also verify SSH signatures against the allowed signers and
+revocation files used by OpenSSH and Git.
+
+- Provides an [`allowedsigners`][godoc-allowedsigners] package to read
+  [`allowed_signers` files][ssh-keygen-allowed-signers] and check whether a key
+  may sign as a principal in a given namespace and at a given time.
+- Provides a [`krl`][godoc-krl] package to read binary OpenSSH key revocation
+  lists and plain lists of revoked keys.
+- Provides a `VerifyAllowed` function to verify a signature and check whether
+  its signing key is authorized for the expected principal and namespace,
+  with optional revocation checking.
+
+See the Go Reference for an [example of verifying an SSH-signed Git
+commit][godoc-example-git] and for [differences from
+`ssh-keygen`][godoc-differences].
 
 ## Acknowledgements
 
@@ -40,3 +61,8 @@ which this library has borrowed ideas:
 [go-sshsig]: https://github.com/paultag/go-sshsig/tree/a684343203bd83859fbe5783fc976948b4413010
 [rekor-ssh]: https://github.com/sigstore/rekor/tree/v1.0.1/pkg/pki/ssh
 [godoc]: https://pkg.go.dev/github.com/hiddeco/sshsig
+[godoc-allowedsigners]: https://pkg.go.dev/github.com/hiddeco/sshsig/allowedsigners
+[godoc-krl]: https://pkg.go.dev/github.com/hiddeco/sshsig/krl
+[ssh-keygen-allowed-signers]: https://man.openbsd.org/ssh-keygen.1#ALLOWED_SIGNERS
+[godoc-differences]: https://pkg.go.dev/github.com/hiddeco/sshsig#hdr-Differences_from_ssh_keygen
+[godoc-example-git]: https://pkg.go.dev/github.com/hiddeco/sshsig#example-VerifyAllowed-Git

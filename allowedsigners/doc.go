@@ -13,21 +13,9 @@
 // [List.FindPrincipals] and [List.MatchPrincipals] reproduce
 // “-Y find-principals” and “-Y match-principals”.
 //
-// The package accepts and refuses the same input as the ssh-keygen
-// commands it mirrors, except in a few edge cases, where it refuses what
-// ssh-keygen accepts. The tests run both side by side against OpenSSH 10.3
-// and later. These doc comments state the edge cases:
-//   - [Parse] refuses a few lines ssh-keygen accepts, whose key no
-//     signature can be verified with.
-//   - A bound written without “Z” is read with every UTC offset
-//     ssh-keygen could apply; see [ParseOptions.Location].
-//   - [List.Authorize] refuses some principals and certificates that
-//     ssh-keygen may accept, and its error then wraps [ErrStricter].
-//   - [List.FindPrincipals] fails where ssh-keygen's output cannot be
-//     determined, or the certificate's CA signature does not verify over
-//     its canonical encoding.
+// See [github.com/hiddeco/sshsig] for differences from ssh-keygen.
 //
-// The methods of [List] do not modify it or its entries, so a List may
+// // The methods of [List] do not modify it or its entries, so a List may
 // be used from several goroutines at once as long as none of them
 // modifies it. The parsers may be called concurrently.
 //

@@ -1,4 +1,45 @@
 // Package sshsig provides an API to sign and verify messages using SSH keys.
 // It is an implementation of the SSH Signature format as described in
 // https://github.com/openssh/openssh-portable/blob/V_9_2_P1/PROTOCOL.sshsig.
+//
+// [Verify] checks a signature against a message, a public key, and a
+// namespace. [VerifyAllowed] also checks that the signing key is authorized
+// for a principal and can check whether the key has been revoked.
+//
+// The [github.com/hiddeco/sshsig/allowedsigners] package reads OpenSSH
+// allowed_signers files. The [github.com/hiddeco/sshsig/krl] package reads
+// binary OpenSSH key revocation lists and plain lists of revoked keys.
+//
+// # Differences from ssh-keygen
+//
+// [Verify] and [VerifyAllowed] follow the signature checks of
+// “ssh-keygen -Y check-novalidate” and “ssh-keygen -Y verify”,
+// respectively, with the following differences:
+//
+//   - [golang.org/x/crypto/ssh] rejects RSA public exponents below 3, even,
+//     or over 24 bits, certificates with unsorted or duplicate critical
+//     options or extensions, and security-key signatures without the
+//     user-presence flag. The signature restriction also applies to
+//     security-key CAs. Whether ssh-keygen accepts a signature by an RSA
+//     key with exponent 1, which anyone can forge, depends on the
+//     cryptographic library it is built with.
+//   - The allowed signers parser rejects entries with such RSA keys too. A
+//     rejected entry leaves the other entries usable. The revocation file
+//     parsers skip such keys, which
+//     [github.com/hiddeco/sshsig/krl.KRL.IsRevoked] reports as revoked, but
+//     reject a file listing a certificate of or from such a key.
+//   - [Sign], [ParseSignature] and [Verify] reject namespaces containing a
+//     NUL byte, including a single trailing NUL byte, which ssh-keygen
+//     ignores.
+//   - Allowed signers lookups reject a match when its validity depends on
+//     the UTC offset used to interpret a bound. Use timestamps ending in
+//     “Z” or set [allowedsigners.ParseOptions.Location] to [time.UTC].
+//   - Authorization rejects empty principals, principals beginning with
+//     “!”, and principals containing “,”. It also rejects unrecognized
+//     certificate critical options. Certificate lookups check CA signatures
+//     over the canonical encoding. [Verify] can use the encoding preserved
+//     in the signature.
+//   - [github.com/hiddeco/sshsig/krl.ParseBinary] rejects KRLs with a
+//     signature section or a certificate section that lists a certificate
+//     as the CA key.
 package sshsig
