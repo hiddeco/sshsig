@@ -50,10 +50,23 @@ func Test_blob_Valid(t *testing.T) {
 		assert.ErrorIs(t, b.Validate(), ErrUnsupportedHashAlgorithm)
 	})
 
+	t.Run("namespace with NUL byte", func(t *testing.T) {
+		b := blob{
+			Version:       sigVersion,
+			MagicPreamble: magicPreamble,
+			Namespace:     "file\x00other",
+			HashAlgorithm: "sha256",
+		}
+		err := b.Validate()
+		assert.ErrorIs(t, err, ErrInvalidNamespace)
+		assert.ErrorIs(t, err, ErrMalformedSignature)
+	})
+
 	t.Run("valid", func(t *testing.T) {
 		b := blob{
 			Version:       sigVersion,
 			MagicPreamble: magicPreamble,
+			Namespace:     "file",
 			HashAlgorithm: "sha256",
 		}
 		assert.NoError(t, b.Validate())
