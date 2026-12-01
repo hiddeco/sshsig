@@ -22,7 +22,7 @@ var errMissingKey = fmt.Errorf("%w: missing key", ErrMalformedEntry)
 
 // Parse parses the first entry in in, skipping blank and comment lines,
 // and returns it with the input after its line. On a refused line it
-// returns a nil Entry, the input after that line and an error wrapping
+// returns a nil [Entry], the input after that line and an error wrapping
 // [ErrMalformedEntry]. It returns [io.EOF] when no entry remains.
 //
 // Lines end in LF; a CR before it, and any blanks, are ignored, and the
@@ -97,7 +97,7 @@ func (e *ParseError) Unwrap() error { return e.Err }
 // was refused, the error is an [errors.Join] of one [*ParseError] per
 // refused line, in order: use [errors.As] for the first, or
 // Unwrap() []error for all, and [errors.Is] with [ErrMalformedEntry] and
-// the other errors Parse returns. The returned List is usable either way.
+// the other errors Parse returns. The returned [List] is usable either way.
 //
 // Like ssh-keygen, ParseAll has no limit on the length of a line or the
 // number of lines, and reports every refused line, so its memory use

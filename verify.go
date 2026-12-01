@@ -40,18 +40,18 @@ var (
 // made with the key pub, the hash algorithm h and the namespace.
 //
 // Verify returns an error wrapping:
-//   - ErrMalformedSignature if sig, sig.PublicKey or sig.Signature is nil,
+//   - [ErrMalformedSignature] if sig, sig.PublicKey or sig.Signature is nil,
 //     or the encoding of sig.PublicKey or sig.Signature is invalid.
-//   - ErrUnsupportedSignatureVersion if sig.Version is not supported.
-//   - ErrInvalidNamespace, together with ErrMalformedSignature, if
+//   - [ErrUnsupportedSignatureVersion] if sig.Version is not supported.
+//   - [ErrInvalidNamespace], together with [ErrMalformedSignature], if
 //     sig.Namespace contains a NUL byte.
-//   - ErrPublicKeyMismatch if pub is nil or does not equal sig.PublicKey.
-//   - ErrNamespaceMismatch if namespace does not equal sig.Namespace.
-//   - ErrUnsupportedHashAlgorithm or ErrUnavailableHashAlgorithm if h cannot
-//     be used.
-//   - ErrHashAlgorithmMismatch if h does not equal sig.HashAlgorithm.
-//   - ErrUnsupportedSignatureFormat if the signature algorithm is not
-//     allowed for the key, e.g. "ssh-rsa" (SHA-1) for an RSA key, or does
+//   - [ErrPublicKeyMismatch] if pub is nil or does not equal sig.PublicKey.
+//   - [ErrNamespaceMismatch] if namespace does not equal sig.Namespace.
+//   - [ErrUnsupportedHashAlgorithm] or [ErrUnavailableHashAlgorithm] if h
+//     cannot be used.
+//   - [ErrHashAlgorithmMismatch] if h does not equal sig.HashAlgorithm.
+//   - [ErrUnsupportedSignatureFormat] if the signature algorithm is not
+//     allowed for the key, e.g. “ssh-rsa” (SHA-1) for an RSA key, or does
 //     not match the key type.
 //   - [ErrUnsupportedKeyType] if the key, or the key or certificate
 //     authority of a certificate, is of a type or size ssh-keygen does not
@@ -59,7 +59,7 @@ var (
 //   - [ErrInvalidCertificate] if sig.PublicKey is a certificate whose
 //     signature by its certificate authority does not verify, or whose type
 //     is neither [ssh.UserCert] nor [ssh.HostCert].
-//   - ErrSignatureMismatch if the signature does not match the message.
+//   - [ErrSignatureMismatch] if the signature does not match the message.
 //
 // Any other error is returned while reading m.
 //
@@ -88,7 +88,7 @@ var (
 //
 // The namespace specifies an unambiguous interpretation domain for the
 // signature, e.g. file signing. This prevents cross-protocol attacks caused by
-// signatures intended for one domain being accepted in another. Unlike Sign,
+// signatures intended for one domain being accepted in another. Unlike [Sign],
 // Verify accepts an empty namespace to allow verification of signatures
 // created by looser implementations. An empty namespace is not a wildcard: it
 // only matches signatures with an empty namespace.
