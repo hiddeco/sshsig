@@ -14,7 +14,9 @@
 //
 // [Verify] and [VerifyAllowed] follow the signature checks of
 // “ssh-keygen -Y check-novalidate” and “ssh-keygen -Y verify”,
-// respectively, with the following differences:
+// respectively, with the following differences. They are checked
+// against ssh-keygen from OpenSSH 10.3 on, built with OpenSSL and with
+// LibreSSL.
 //
 //   - [golang.org/x/crypto/ssh] rejects RSA public exponents below 3, even,
 //     or over 24 bits, certificates with unsorted or duplicate critical
@@ -38,8 +40,11 @@
 //     NUL byte, including a single trailing NUL byte, which ssh-keygen
 //     ignores.
 //   - Allowed signers lookups reject a match when its validity depends on
-//     the UTC offset used to interpret a bound. Use timestamps ending in
-//     "Z" or set [allowedsigners.ParseOptions.Location] to [time.UTC].
+//     the UTC offset used to interpret a bound. ssh-keygen's offset for a
+//     bound without "Z" depends on its version and platform: OpenSSH 10.6
+//     uses the offset in force, earlier releases the zone's standard one.
+//     Use timestamps ending in "Z" or set
+//     [allowedsigners.ParseOptions.Location] to [time.UTC].
 //   - Authorization rejects empty principals, principals beginning with
 //     "!", and principals containing ",". It also rejects unrecognized
 //     certificate critical options. Certificate lookups check CA signatures
