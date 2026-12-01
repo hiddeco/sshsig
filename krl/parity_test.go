@@ -210,11 +210,13 @@ func (s mldsaSigner) Sign(rand io.Reader, _ []byte) (*ssh.Signature, error) {
 	return &ssh.Signature{Format: s.algo, Blob: sig}, nil
 }
 
-// stricterRSAExponent is a key list holding one RSA key with exponent e,
-// which x/crypto refuses to parse and ssh-keygen loads.
-func stricterRSAExponent(name string, e []byte) parityCase {
-	return parityCase{name: name, stricter: true, parseErr: true,
-		build: func(w *parityWorld) string { return w.file([]byte(keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, e)) + "\n")) }}
+// rsaExponentCase is a key list holding one RSA key with exponent e,
+// which x/crypto refuses to parse, followed by the list in after. Both
+// load it, and the RSA key revokes none of the subjects.
+func rsaExponentCase(name string, e []byte, after func(w *parityWorld) string, revoked ...string) parityCase {
+	return listCase(name, func(w *parityWorld) string {
+		return keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, e)) + "\n" + after(w)
+	}, revoked...)
 }
 
 func parityCases() []parityCase {
@@ -502,21 +504,31 @@ func parityCases() []parityCase {
 			build: func(w *parityWorld) string {
 				return w.file(cat(hdr, certSec(w.blob("user-cert"), sec(0x20, u64(5)))))
 			}},
-		stricterRSAExponent("list RSA key with exponent 4", []byte{4}),
-		stricterRSAExponent("list RSA key with exponent 2^25+1", []byte{2, 0, 0, 1}),
-		stricterRSAExponent("list RSA key with exponent 2^33+1", []byte{2, 0, 0, 0, 1}),
+		rsaExponentCase("list RSA key with exponent 4", []byte{4}, l()),
+		rsaExponentCase("list RSA key with exponent 2^25+1", []byte{2, 0, 0, 1}, l()),
+		rsaExponentCase("list RSA key with exponent 2^33+1", []byte{2, 0, 0, 0, 1}, l()),
+		rsaExponentCase("list RSA key with empty exponent", nil, l()),
+		rsaExponentCase("list RSA key with exponent 4, then a key", []byte{4}, l("user"), userAll...),
+		badListCase("list RSA key with negative exponent", func(*parityWorld) string {
+			return keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, []byte{0x80, 0, 1})) + "\n"
+		}),
 		{name: "list certificate of RSA key with exponent 4", stricter: true, parseErr: true,
 			build: func(w *parityWorld) string {
 				c := certTemplate(newRawRSA(2048, []byte{4}))
 				return w.file([]byte(certLine(w.t, c, testSigner(w.t)) + "\n"))
 			}},
-		{name: "krl RSA CA key with exponent 4", stricter: true, parseErr: true,
+		binaryCase("krl RSA CA key with exponent 4", func(*parityWorld) []byte {
+			return cat(hdr, certSec(rsaBlobE(2048, []byte{4}), sec(0x20, u64(5))))
+		}),
+		binaryCase("krl RSA CA key with exponent 2^25+1", func(*parityWorld) []byte {
+			return cat(hdr, certSec(rsaBlobE(2048, []byte{2, 0, 0, 1}), sec(0x20, u64(5))))
+		}),
+		binaryCase("krl RSA CA key with exponent 4, then a key", func(w *parityWorld) []byte {
+			return cat(hdr, certSec(rsaBlobE(2048, []byte{4}), sec(0x20, u64(5))), sec(0x02, str(w.blob("user"))))
+		}, userAll...),
+		{name: "krl RSA CA key with negative exponent", parseErr: true,
 			build: func(w *parityWorld) string {
-				return w.file(cat(hdr, certSec(rsaBlobE(2048, []byte{4}), sec(0x20, u64(5)))))
-			}},
-		{name: "krl RSA CA key with exponent 2^25+1", stricter: true, parseErr: true,
-			build: func(w *parityWorld) string {
-				return w.file(cat(hdr, certSec(rsaBlobE(2048, []byte{2, 0, 0, 1}), sec(0x20, u64(5)))))
+				return w.file(cat(hdr, certSec(rsaBlobE(2048, []byte{0x80, 0, 1}), sec(0x20, u64(5)))))
 			}},
 		// x/crypto requires the user-presence flag in a security key
 		// signature, also from a CA; ssh-keygen does not.
