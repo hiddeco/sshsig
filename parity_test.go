@@ -2,8 +2,6 @@ package sshsig
 
 import (
 	"encoding/pem"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -162,26 +160,4 @@ func TestParity_Verify(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestParity_HybridMLDSA checks a signature by an ML-DSA-44 and Ed25519
-// hybrid key, made by ssh-keygen 10.6 over parityMessage in
-// parityNamespace. OpenSSH 10.6 enabled the key type; sshsig does not
-// support it.
-func TestParity_HybridMLDSA(t *testing.T) {
-	const stricter = "a signature by a hybrid ML-DSA key is refused"
-	b, err := os.ReadFile(filepath.Join("testdata", "mldsa44-ed25519.sig"))
-	require.NoError(t, err)
-	_, err = Unarmor(b)
-	require.ErrorIs(t, err, ErrUnsupportedKeyType)
-
-	// Before 10.6, ssh-keygen refuses the key type too: there is no
-	// difference to check.
-	r := sshkeygen.New(t)
-	if major, minor := r.Version(); major < 10 || (major == 10 && minor < 6) {
-		return
-	}
-	path := r.WriteFile("sig", b)
-	stdout, stderr, code := r.Run(parityMessage, "-Y", "check-novalidate", "-n", parityNamespace, "-s", path)
-	assert.Equal(t, 0, code, "stricter (%s): ssh-keygen accepts: %s", stricter, stdout+stderr)
 }

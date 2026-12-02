@@ -30,12 +30,21 @@
 //     parsers skip such keys, which
 //     [github.com/hiddeco/sshsig/krl.KRL.IsRevoked] reports as revoked, but
 //     reject a file listing a certificate of or from such a key.
-//   - Hybrid ML-DSA and Ed25519 keys ("ssh-mldsa44-ed25519"), which
-//     ssh-keygen accepts from OpenSSH 10.6, are not supported.
-//     [ParseSignature] rejects a signature by such a key, the allowed
-//     signers parser rejects an entry for one, and
+//   - Hybrid ML-DSA-44 and Ed25519 keys ("ssh-mldsa44-ed25519"), which
+//     ssh-keygen accepts from OpenSSH 10.6, are supported from Go 1.27,
+//     but not with the FIPS 140-3 Go Cryptographic Module v1.0.0. Where
+//     they are not, [ParseSignature] and [Sign] reject such a key, the
+//     allowed signers parser rejects an entry for one,
 //     [github.com/hiddeco/sshsig/krl.ParseKeyList] rejects a list that
-//     holds one.
+//     holds one, [github.com/hiddeco/sshsig/krl.ParseBinary] rejects a
+//     KRL with a section for one as CA, and
+//     [github.com/hiddeco/sshsig/krl.KRL.IsRevoked] reports one as
+//     revoked. See the section on hybrid ML-DSA keys below.
+//   - Certificates of hybrid ML-DSA-44 and Ed25519 keys
+//     ("ssh-mldsa44-ed25519-cert") and certificates from such a CA, which
+//     ssh-keygen accepts from OpenSSH 10.6, are rejected with any Go
+//     version, and [github.com/hiddeco/sshsig/krl.KRL.IsRevoked] reports
+//     one as revoked.
 //   - [Sign], [ParseSignature] and [Verify] reject namespaces containing a
 //     NUL byte, including a single trailing NUL byte, which ssh-keygen
 //     ignores.
@@ -57,6 +66,21 @@
 //   - [github.com/hiddeco/sshsig/krl.ParseBinary] rejects KRLs with a
 //     signature section or a certificate section that lists a certificate
 //     as the CA key.
+//
+// # Hybrid ML-DSA keys
+//
+// Hybrid ML-DSA-44 and Ed25519 keys are accepted in the encoding of
+// draft-ietf-sshm-composite-sigs-01, which OpenSSH 10.6 uses. A signature
+// by one verifies only if both its ML-DSA-44 and its Ed25519 signature do.
+// Allowed signers entries that list such a key as a signer, rejected where
+// these keys are not supported, authorize their principals once they are,
+// such as after moving to Go 1.27. [Sign] accepts a signer of such a key,
+// such as an SSH agent.
+//
+// golang.org/x/crypto/ssh does not parse these keys. Use [VerifyAllowed],
+// or pass [Verify] the key of an allowed signers entry. Pass it the key of
+// a signature only after comparing its fingerprint with that of a key you
+// trust. To refuse these keys, check the type of the signature's key.
 //
 // [PROTOCOL.sshsig]: https://github.com/openssh/openssh-portable/blob/V_9_2_P1/PROTOCOL.sshsig
 package sshsig

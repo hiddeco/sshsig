@@ -259,7 +259,7 @@ func parseCAKey(blob []byte) (ssh.PublicKey, error) {
 	if !keyalgo.Allowed(string(algo)) {
 		return nil, fmt.Errorf("%w: CA key type %q", ErrUnsupported, algo)
 	}
-	pub, err := ssh.ParsePublicKey(blob)
+	pub, err := keyalgo.ParsePublicKey(blob)
 	if err != nil {
 		if modulus, ok := unparsedRSA(blob); ok {
 			return nil, checkRSAModulus(modulus, keyalgo.RSAMinBits, "CA key")

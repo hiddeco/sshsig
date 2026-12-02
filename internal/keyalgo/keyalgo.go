@@ -9,6 +9,8 @@ import (
 	"fmt"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/hiddeco/sshsig/internal/composite"
 )
 
 // RSA modulus sizes, in bits, that ssh-keygen accepts for a signing key
@@ -20,7 +22,9 @@ const (
 
 // allowed maps the plain public key types ssh-keygen accepts to their
 // certificate types. DSA, which ssh-keygen no longer supports, and
-// ML-DSA, which it does not support, are left out.
+// ML-DSA, which it does not support, are left out. So is
+// [composite.KeyAlgoMLDSA44Ed25519], which [Allowed] handles, as its
+// certificates are not supported.
 var allowed = map[string]string{
 	ssh.KeyAlgoRSA:        ssh.CertAlgoRSAv01,
 	ssh.KeyAlgoECDSA256:   ssh.CertAlgoECDSA256v01,
@@ -41,8 +45,12 @@ var allowedCerts = func() map[string]bool {
 }()
 
 // Allowed reports whether name is a plain public key type ssh-keygen
-// accepts. A certificate type is not.
+// accepts. A certificate type is not. [composite.KeyAlgoMLDSA44Ed25519]
+// is allowed if [composite.Supported] reports true.
 func Allowed(name string) bool {
+	if name == composite.KeyAlgoMLDSA44Ed25519 {
+		return composite.Supported()
+	}
 	_, ok := allowed[name]
 	return ok
 }
@@ -50,6 +58,61 @@ func Allowed(name string) bool {
 // AllowedCert reports whether name is the certificate type of a type
 // [Allowed] accepts.
 func AllowedCert(name string) bool { return allowedCerts[name] }
+
+// ParsePublicKey parses a public key in SSH wire format like
+// [ssh.ParsePublicKey], but parses a [composite.KeyAlgoMLDSA44Ed25519] key
+// with [composite.ParsePublicKey] if [composite.Supported] reports true.
+func ParsePublicKey(b []byte) (ssh.PublicKey, error) {
+	if composite.Supported() && wireName(b) == composite.KeyAlgoMLDSA44Ed25519 {
+		return composite.ParsePublicKey(b)
+	}
+	return ssh.ParsePublicKey(b)
+}
+
+// IsComposite reports whether k is a [composite.KeyAlgoMLDSA44Ed25519]
+// key, by its type or by the name in its encoding, which a key reporting
+// another type may hold. A certificate is one if its key or CA key is.
+func IsComposite(k ssh.PublicKey) bool {
+	if cert, ok := k.(*ssh.Certificate); ok {
+		// Its Marshal panics for a certificate of a composite key.
+		return cert.Key != nil && IsComposite(cert.Key) ||
+			cert.SignatureKey != nil && IsComposite(cert.SignatureKey)
+	}
+	return k.Type() == composite.KeyAlgoMLDSA44Ed25519 ||
+		wireName(k.Marshal()) == composite.KeyAlgoMLDSA44Ed25519
+}
+
+// wireName returns the name at the start of b, a public key in SSH wire
+// format, or "" if b does not start with one.
+func wireName(b []byte) string {
+	var key struct {
+		Name string
+		Rest []byte `ssh:"rest"`
+	}
+	if ssh.Unmarshal(b, &key) != nil {
+		return ""
+	}
+	return key.Name
+}
+
+// CheckCertificate returns an error if cert certifies, or is signed by, a
+// [composite.KeyAlgoMLDSA44Ed25519] key, as [IsComposite] reports it.
+// Such certificates are refused with any Go version, even if
+// golang.org/x/crypto/ssh comes to parse them. It checks the key types
+// only: callers check the keys with [CheckKey].
+//
+// Every function that checks a certificate must call it before anything
+// marshals the certificate: [ssh.Certificate.Marshal] panics for a
+// certificate of such a key.
+func CheckCertificate(cert *ssh.Certificate) error {
+	if cert.Key != nil && IsComposite(cert.Key) {
+		return fmt.Errorf("certificate of a %q key", composite.KeyAlgoMLDSA44Ed25519)
+	}
+	if cert.SignatureKey != nil && IsComposite(cert.SignatureKey) {
+		return fmt.Errorf("certificate from a %q certificate authority", composite.KeyAlgoMLDSA44Ed25519)
+	}
+	return nil
+}
 
 // ErrMalformed is returned by [CheckKey] for a key ssh-keygen refuses as
 // malformed rather than for its type or size: an RSA key whose modulus is
