@@ -3,6 +3,7 @@ package krl
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -21,19 +22,51 @@ func TestIsRevoked_WrappedKey(t *testing.T) {
 	}
 	var empty KRL
 	require.False(t, empty.IsRevoked(wrapped))
-	require.True(t, empty.IsRevoked(&agent.Key{Format: ssh.KeyAlgoED25519, Blob: []byte("invalid")}))
-	require.True(t, empty.IsRevoked(&ssh.Certificate{}))
 }
 
-func TestIsRevoked_InvalidCertificateID(t *testing.T) {
-	var k KRL
-	c := *readKey(t, "user-cert.pub").(*ssh.Certificate)
-	for _, id := range []string{"a\x00b", "a\x00\x00"} {
+// TestIsRevoked_FailsClosed checks that IsRevoked reports a subject it
+// cannot interpret as revoked, even by a KRL that revokes nothing.
+func TestIsRevoked_FailsClosed(t *testing.T) {
+	withID := func(id string) *ssh.Certificate {
+		c := *readKey(t, "user-cert.pub").(*ssh.Certificate)
 		c.KeyId = id
-		require.True(t, k.IsRevoked(&c))
+		return &c
 	}
-	c.KeyId = "a\x00"
-	require.False(t, k.IsRevoked(&c))
+	for _, tc := range []struct {
+		name    string
+		key     ssh.PublicKey
+		revoked bool
+	}{
+		{
+			name:    "unparseable wrapped key",
+			key:     &agent.Key{Format: ssh.KeyAlgoED25519, Blob: []byte("invalid")},
+			revoked: true,
+		},
+		{name: "empty certificate", key: &ssh.Certificate{}, revoked: true},
+		{name: "key ID with embedded NUL", key: withID("a\x00b"), revoked: true},
+		{name: "key ID with two trailing NULs", key: withID("a\x00\x00"), revoked: true},
+		{name: "terminated key ID", key: withID("a\x00"), revoked: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var k KRL
+			assert.Equal(t, tc.revoked, k.IsRevoked(tc.key))
+		})
+	}
+}
+
+func TestIsRevoked_NilPanics(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		krl  *KRL
+		key  ssh.PublicKey
+	}{
+		{"nil KRL", nil, readKey(t, "user.pub")},
+		{"nil key", &KRL{}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Panics(t, func() { tc.krl.IsRevoked(tc.key) })
+		})
+	}
 }
 
 // OpenSSH normalizes the subject when loading it, even though explicit
@@ -47,7 +80,8 @@ func TestIsRevoked_WrappedRSA(t *testing.T) {
 		blob []byte
 		want bool
 	}{
-		{"canonical entry", canonical, true}, {"padded entry", padded, false},
+		{"canonical entry", canonical, true},
+		{"padded entry", padded, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wire := cat(hdr, sec(0x02, str(tc.blob)))
@@ -56,7 +90,9 @@ func TestIsRevoked_WrappedRSA(t *testing.T) {
 			require.Equal(t, tc.want, k.IsRevoked(query))
 			t.Run("ssh-keygen", func(t *testing.T) {
 				r := sshkeygen.New(t)
-				_, stderr, code := r.Run(nil, "-Q", "-f", r.WriteFile("list.krl", wire), r.WriteFile("query.pub", ssh.MarshalAuthorizedKey(query)))
+				_, stderr, code := r.Run(nil, "-Q",
+					"-f", r.WriteFile("list.krl", wire),
+					r.WriteFile("query.pub", ssh.MarshalAuthorizedKey(query)))
 				want := 0
 				if tc.want {
 					want = 1

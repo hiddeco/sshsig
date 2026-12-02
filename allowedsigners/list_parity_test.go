@@ -89,14 +89,14 @@ func newListWorld(t *testing.T) *listWorld {
 // run runs ssh-keygen -Y <mode> -f <c's file> args for c, with a Runner
 // of the subtest t, in c's zone, and with -Overify-time unless c.at is
 // "now". With a signature in args, check-novalidate must accept it
-// first, unless c.invalidSig.
+// first.
 func (w *listWorld) run(t *testing.T, c *listCase, mode string, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	r := sshkeygen.New(t)
 	if c.zone != "" {
 		r.TZ = c.zone
 	}
-	if i := slices.Index(args, "-s"); i >= 0 && !c.invalidSig {
+	if i := slices.Index(args, "-s"); i >= 0 {
 		_, stderr, code := r.Run(parityMessage, "-Y", "check-novalidate", "-n", c.ns(), "-s", args[i+1])
 		require.Equal(t, 0, code, "check-novalidate: %s", stderr)
 	}
@@ -149,6 +149,12 @@ func TestParity_AllowedSigners(t *testing.T) {
 			stdout, stderr, code := world.run(t, &c, "verify", "-I", c.principal, "-n", c.ns(), "-s", world.sig(&c))
 			out := stdout + stderr
 			switch {
+			case c.varies:
+				require.Error(t, err, "a stricter case is one Go refuses")
+				if code != 0 {
+					assert.Contains(t, out, c.reason, "Authorize: %v", err)
+				}
+				t.Logf("ssh-keygen exit status %d: %s", code, out)
 			case c.stricter != "":
 				require.Error(t, err, "a stricter case is one Go refuses")
 				assert.Equal(t, 0, code, "ssh-keygen rejects: %s", out)

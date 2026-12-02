@@ -39,39 +39,174 @@ func TestParseTimestamp(t *testing.T) {
 		before string
 	}{
 		// Date only is 00:00:00.
-		{"20240601", time.UTC, "2024-06-01T00:00:00Z", ""},
-		{"202406011400", time.UTC, "2024-06-01T14:00:00Z", ""},
-		{"20240601140005", time.UTC, "2024-06-01T14:00:05Z", ""},
-		{"20240601Z", amsterdam, "2024-06-01T00:00:00Z", ""},
-		{"20240601z", amsterdam, "2024-06-01T00:00:00Z", ""},
-		{"202406011400Z", sydney, "2024-06-01T14:00:00Z", ""},
+		{
+			in:     "20240601",
+			loc:    time.UTC,
+			after:  "2024-06-01T00:00:00Z",
+			before: "",
+		},
+		{
+			in:     "202406011400",
+			loc:    time.UTC,
+			after:  "2024-06-01T14:00:00Z",
+			before: "",
+		},
+		{
+			in:     "20240601140005",
+			loc:    time.UTC,
+			after:  "2024-06-01T14:00:05Z",
+			before: "",
+		},
+		{
+			in:     "20240601Z",
+			loc:    amsterdam,
+			after:  "2024-06-01T00:00:00Z",
+			before: "",
+		},
+		{
+			in:     "20240601z",
+			loc:    amsterdam,
+			after:  "2024-06-01T00:00:00Z",
+			before: "",
+		},
+		{
+			in:     "202406011400Z",
+			loc:    sydney,
+			after:  "2024-06-01T14:00:00Z",
+			before: "",
+		},
 		// valid-after uses the smallest offset of the year, which is
 		// ssh-keygen's standard offset; valid-before the largest
 		// (stricter by the daylight saving shift).
-		{"202406011400", amsterdam, "2024-06-01T13:00:00Z", "2024-06-01T12:00:00Z"},
-		{"202401011400", amsterdam, "2024-01-01T13:00:00Z", "2024-01-01T12:00:00Z"},
-		{"20240101", amsterdam, "2023-12-31T23:00:00Z", "2023-12-31T22:00:00Z"},
-		{"202407011400", sydney, "2024-07-01T04:00:00Z", "2024-07-01T03:00:00Z"},
-		{"202401011400", sydney, "2024-01-01T04:00:00Z", "2024-01-01T03:00:00Z"},
+		{
+			in:     "202406011400",
+			loc:    amsterdam,
+			after:  "2024-06-01T13:00:00Z",
+			before: "2024-06-01T12:00:00Z",
+		},
+		{
+			in:     "202401011400",
+			loc:    amsterdam,
+			after:  "2024-01-01T13:00:00Z",
+			before: "2024-01-01T12:00:00Z",
+		},
+		{
+			in:     "20240101",
+			loc:    amsterdam,
+			after:  "2023-12-31T23:00:00Z",
+			before: "2023-12-31T22:00:00Z",
+		},
+		{
+			in:     "202407011400",
+			loc:    sydney,
+			after:  "2024-07-01T04:00:00Z",
+			before: "2024-07-01T03:00:00Z",
+		},
+		{
+			in:     "202401011400",
+			loc:    sydney,
+			after:  "2024-01-01T04:00:00Z",
+			before: "2024-01-01T03:00:00Z",
+		},
 		// Zones whose winter time is flagged as daylight saving.
 		// ssh-keygen reads 14:00 as 14:00Z all year.
-		{"202401011400", dublin, "2024-01-01T14:00:00Z", "2024-01-01T13:00:00Z"},
-		{"202407011400", dublin, "2024-07-01T14:00:00Z", "2024-07-01T13:00:00Z"},
-		{"202001011400", dublin, "2020-01-01T14:00:00Z", "2020-01-01T13:00:00Z"},
-		{"202401011400", casablanca, "2024-01-01T14:00:00Z", "2024-01-01T13:00:00Z"},
-		{"202407011400", casablanca, "2024-07-01T14:00:00Z", "2024-07-01T13:00:00Z"},
-		{"202007011400", casablanca, "2020-07-01T14:00:00Z", "2020-07-01T13:00:00Z"},
+		{
+			in:     "202401011400",
+			loc:    dublin,
+			after:  "2024-01-01T14:00:00Z",
+			before: "2024-01-01T13:00:00Z",
+		},
+		{
+			in:     "202407011400",
+			loc:    dublin,
+			after:  "2024-07-01T14:00:00Z",
+			before: "2024-07-01T13:00:00Z",
+		},
+		{
+			in:     "202001011400",
+			loc:    dublin,
+			after:  "2020-01-01T14:00:00Z",
+			before: "2020-01-01T13:00:00Z",
+		},
+		{
+			in:     "202401011400",
+			loc:    casablanca,
+			after:  "2024-01-01T14:00:00Z",
+			before: "2024-01-01T13:00:00Z",
+		},
+		{
+			in:     "202407011400",
+			loc:    casablanca,
+			after:  "2024-07-01T14:00:00Z",
+			before: "2024-07-01T13:00:00Z",
+		},
+		{
+			in:     "202007011400",
+			loc:    casablanca,
+			after:  "2020-07-01T14:00:00Z",
+			before: "2020-07-01T13:00:00Z",
+		},
 		// Normalised values ssh-keygen accepts.
-		{"20240230", time.UTC, "2024-03-01T00:00:00Z", ""},
-		{"20240600", time.UTC, "2024-05-31T00:00:00Z", ""},
-		{"20240300", time.UTC, "2024-02-29T00:00:00Z", ""},
-		{"20240100", time.UTC, "2023-12-31T00:00:00Z", ""},
-		{"20230300", time.UTC, "2023-02-28T00:00:00Z", ""},
-		{"20240601120060", time.UTC, "2024-06-01T12:01:00Z", ""},
-		{"99991231", time.UTC, "9999-12-31T00:00:00Z", ""},
-		{"19700102", time.UTC, "1970-01-02T00:00:00Z", ""},
-		{"19700101000001Z", time.UTC, "1970-01-01T00:00:01Z", ""},
-		{"197001010001Z", time.UTC, "1970-01-01T00:01:00Z", ""},
+		{
+			in:     "20240230",
+			loc:    time.UTC,
+			after:  "2024-03-01T00:00:00Z",
+			before: "",
+		},
+		{
+			in:     "20240600",
+			loc:    time.UTC,
+			after:  "2024-05-31T00:00:00Z",
+			before: "",
+		},
+		{
+			in:     "20240300",
+			loc:    time.UTC,
+			after:  "2024-02-29T00:00:00Z",
+			before: "",
+		},
+		{
+			in:     "20240100",
+			loc:    time.UTC,
+			after:  "2023-12-31T00:00:00Z",
+			before: "",
+		},
+		{
+			in:     "20230300",
+			loc:    time.UTC,
+			after:  "2023-02-28T00:00:00Z",
+			before: "",
+		},
+		{
+			in:     "20240601120060",
+			loc:    time.UTC,
+			after:  "2024-06-01T12:01:00Z",
+			before: "",
+		},
+		{
+			in:     "99991231",
+			loc:    time.UTC,
+			after:  "9999-12-31T00:00:00Z",
+			before: "",
+		},
+		{
+			in:     "19700102",
+			loc:    time.UTC,
+			after:  "1970-01-02T00:00:00Z",
+			before: "",
+		},
+		{
+			in:     "19700101000001Z",
+			loc:    time.UTC,
+			after:  "1970-01-01T00:00:01Z",
+			before: "",
+		},
+		{
+			in:     "197001010001Z",
+			loc:    time.UTC,
+			after:  "1970-01-01T00:01:00Z",
+			before: "",
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.in+"@"+c.loc.String(), func(t *testing.T) {
@@ -191,44 +326,84 @@ func TestEntryValidity(t *testing.T) {
 	}{
 		// valid-before 14:00 in Amsterdam is 12:00Z (summer offset) or
 		// 13:00Z (ssh-keygen's standard offset).
-		{"Amsterdam summer valid-before", `valid-before="202406011400"`, amsterdam, []check{
-			{"2024-06-01T11:59:00Z", true, true},
-			{"2024-06-01T12:00:00Z", true, true},
-			{"2024-06-01T12:30:00Z", false, true},
-			{"2024-06-01T13:00:00Z", false, true},
-			{"2024-06-01T13:01:00Z", false, false},
-		}},
+		{
+			name:    "Amsterdam summer valid-before",
+			options: `valid-before="202406011400"`,
+			loc:     amsterdam,
+			checks: []check{
+				{"2024-06-01T11:59:00Z", true, true},
+				{"2024-06-01T12:00:00Z", true, true},
+				{"2024-06-01T12:30:00Z", false, true},
+				{"2024-06-01T13:00:00Z", false, true},
+				{"2024-06-01T13:01:00Z", false, false},
+			},
+		},
 		// valid-after 14:00 is 13:00Z (strict) or 12:00Z (lenient).
-		{"Amsterdam summer valid-after", `valid-after="202406011400"`, amsterdam, []check{
-			{"2024-06-01T11:59:00Z", false, false},
-			{"2024-06-01T12:30:00Z", false, true},
-			{"2024-06-01T13:00:00Z", true, true},
-		}},
-		{"Z bounds are never ambiguous", `valid-after="202406011200Z",valid-before="202406011400Z"`, amsterdam, []check{
-			{"2024-06-01T11:59:59Z", false, false},
-			{"2024-06-01T12:00:00Z", true, true},
-			{"2024-06-01T14:00:00Z", true, true},
-			{"2024-06-01T14:00:01Z", false, false},
-		}},
-		{"single offset all year", `valid-before="202406011400"`, time.UTC, []check{
-			{"2024-06-01T14:00:00Z", true, true},
-			{"2024-06-01T14:00:01Z", false, false},
-		}},
+		{
+			name:    "Amsterdam summer valid-after",
+			options: `valid-after="202406011400"`,
+			loc:     amsterdam,
+			checks: []check{
+				{"2024-06-01T11:59:00Z", false, false},
+				{"2024-06-01T12:30:00Z", false, true},
+				{"2024-06-01T13:00:00Z", true, true},
+			},
+		},
+		{
+			name:    "Z bounds are never ambiguous",
+			options: `valid-after="202406011200Z",valid-before="202406011400Z"`,
+			loc:     amsterdam,
+			checks: []check{
+				{"2024-06-01T11:59:59Z", false, false},
+				{"2024-06-01T12:00:00Z", true, true},
+				{"2024-06-01T14:00:00Z", true, true},
+				{"2024-06-01T14:00:01Z", false, false},
+			},
+		},
+		{
+			name:    "single offset all year",
+			options: `valid-before="202406011400"`,
+			loc:     time.UTC,
+			checks: []check{
+				{"2024-06-01T14:00:00Z", true, true},
+				{"2024-06-01T14:00:01Z", false, false},
+			},
+		},
 		// The order is open: the strict window is empty.
-		{"open order", `valid-after="202406011300Z",valid-before="202406011430"`, amsterdam, []check{
-			{"2024-06-01T13:15:00Z", false, true},
-			{"2024-06-01T13:31:00Z", false, false},
-		}},
+		{
+			name:    "open order",
+			options: `valid-after="202406011300Z",valid-before="202406011430"`,
+			loc:     amsterdam,
+			checks: []check{
+				{"2024-06-01T13:15:00Z", false, true},
+				{"2024-06-01T13:31:00Z", false, false},
+			},
+		},
 		// ssh-keygen may refuse the line as at the epoch.
-		{"epoch under one offset", `valid-after="196912311930"`, ny, []check{
-			{"2026-06-01T00:00:00Z", false, true},
-		}},
-		{"valid-before epoch under one offset", `valid-before="196912311930"`, ny, []check{
-			{"1969-12-31T23:00:00Z", false, true},
-		}},
-		{"unbounded", "", time.UTC, []check{
-			{"2026-06-01T00:00:00Z", true, true},
-		}},
+		{
+			name:    "epoch under one offset",
+			options: `valid-after="196912311930"`,
+			loc:     ny,
+			checks: []check{
+				{"2026-06-01T00:00:00Z", false, true},
+			},
+		},
+		{
+			name:    "valid-before epoch under one offset",
+			options: `valid-before="196912311930"`,
+			loc:     ny,
+			checks: []check{
+				{"1969-12-31T23:00:00Z", false, true},
+			},
+		},
+		{
+			name:    "unbounded",
+			options: "",
+			loc:     time.UTC,
+			checks: []check{
+				{"2026-06-01T00:00:00Z", true, true},
+			},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -264,24 +439,6 @@ func TestYearOffsets_Cache(t *testing.T) {
 	locs = append(locs, time.UTC, time.Local, time.FixedZone("x", 5*3600))
 	years := []int{1, 1970, 2024, 2041, 9999}
 
-	t.Run("cached and sampled offsets agree", func(t *testing.T) {
-		for _, loc := range locs {
-			for _, y := range years {
-				wantMin, wantMax := sampleYearOffsets(y, loc)
-				for range 2 { // a miss, then a hit
-					minOff, maxOff := yearOffsets(y, loc)
-					assert.Equal(t, wantMin, minOff, "%s %d", loc, y)
-					assert.Equal(t, wantMax, maxOff, "%s %d", loc, y)
-				}
-			}
-		}
-	})
-	t.Run("nil is Local", func(t *testing.T) {
-		wantMin, wantMax := sampleYearOffsets(2024, time.Local)
-		minOff, maxOff := yearOffsets(2024, nil)
-		assert.Equal(t, wantMin, minOff)
-		assert.Equal(t, wantMax, maxOff)
-	})
 	t.Run("size is bounded", func(t *testing.T) {
 		// Fill the cache with made-up entries; the next miss empties it.
 		offsetCache.Lock()

@@ -123,19 +123,17 @@ func skCert(t testing.TB, key ssh.PublicKey, ca ssh.Signer) *ssh.Certificate {
 	return c
 }
 
-// mldsaSizes are the public key sizes of the ML-DSA parameter sets, by
-// key type. ssh-keygen 10.3 has no ML-DSA keys, so blobs are built here.
-var mldsaSizes = map[string]int{
-	ssh.KeyAlgoMLDSA44: 1312,
-	ssh.KeyAlgoMLDSA65: 1952,
-	ssh.KeyAlgoMLDSA87: 2592,
-}
+// mldsa44Size is the public key size of ML-DSA-44. ssh-keygen 10.3 has
+// no ML-DSA keys, so blobs are built here. The parsers refuse ML-DSA by
+// type name, which keyalgo.TestAllowed checks for every parameter set,
+// so one set is enough here.
+const mldsa44Size = 1312
 
-// mldsaBlob is the wire blob of an ML-DSA public key of type algo with
-// random key bytes.
+// mldsaBlob is the wire blob of an ML-DSA-44 public key, typed algo,
+// with random key bytes.
 func mldsaBlob(t testing.TB, algo string) []byte {
 	t.Helper()
-	key := make([]byte, mldsaSizes[algo])
+	key := make([]byte, mldsa44Size)
 	if _, err := rand.Read(key); err != nil {
 		t.Fatal(err)
 	}

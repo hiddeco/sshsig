@@ -1,0 +1,60 @@
+name: Build OpenSSH
+description: >-
+  Build ssh and ssh-keygen of a portable OpenSSH release with OpenSSL on
+  an Ubuntu runner, and put them first on PATH.
+
+inputs:
+  version:
+    description: The portable release, such as 10.3p1.
+    required: true
+  sha256:
+    description: >-
+      The base64 SHA-256 of the release tarball, as in the release notes.
+      When empty, the tarball is not checked and the build not cached.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Compute cache key
+      id: key
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: echo "key=openssh-$VERSION-$ImageOS-$RUNNER_ARCH" >> "$GITHUB_OUTPUT"
+
+    - name: Restore OpenSSH build
+      id: cache
+      if: inputs.sha256 != ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/openssh
+        key: ${{ steps.key.outputs.key }}
+
+    - name: Download and build OpenSSH
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        VERSION: ${{ inputs.version }}
+        SHA256: ${{ inputs.sha256 }}
+        MIRROR: https://cloudflare.cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libssl-dev zlib1g-dev
+        source_dir="openssh-$VERSION"
+        archive="$source_dir.tar.gz"
+        curl -fsSL --output "$archive" "$MIRROR/$archive"
+        if [[ -n "$SHA256" ]]; then
+          checksum=$(openssl dgst -sha256 -binary "$archive" | openssl base64 -A)
+          test "$checksum" = "$SHA256"
+        fi
+        tar -xzf "$archive"
+        (cd "$source_dir" && ./configure && make -j"$(nproc)" ssh ssh-keygen)
+        mkdir -p openssh/bin
+        cp "$source_dir/ssh" "$source_dir/ssh-keygen" openssh/bin/
+
+    - name: Add OpenSSH to PATH
+      shell: bash
+      run: echo "$RUNNER_TEMP/openssh/bin" >> "$GITHUB_PATH"

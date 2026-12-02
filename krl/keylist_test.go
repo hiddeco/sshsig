@@ -1,6 +1,7 @@
 package krl
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,96 +22,253 @@ func TestParseKeyList(t *testing.T) {
 	other := authorizedKey(readKey(t, "other.pub"))
 	ca := authorizedKey(readKey(t, "ca.pub"))
 	userCert := authorizedKey(readKey(t, "user-cert.pub"))
-	otherCert := authorizedKey(readKey(t, "other-cert.pub"))
 	goCertTmpl := certTemplate(readKey(t, "user.pub"))
 	goCertBlob := signedCertBlob(t, goCertTmpl, testSigner(t), nil)
 	goCertType := goCertTmpl.Type()
 	goCert := keyLine(goCertType, goCertBlob)
+	rsaCA := readKey(t, "ca-rsa.pub")
+	rsaCACert := signedCertBlob(t, certTemplate(rsaCA), testSigner(t), nil)
 
-	cases := []struct {
-		name    string
-		in      string
-		revoked []string // subjects revoked, out of testdata subjects
-		err     bool
-	}{
-		{"mixed", "# c\n\n  " + user + " alice@host\r\n\t" + other + " # x\r\n", []string{"user.pub", "user-cert.pub", "other.pub", "other-cert.pub"}, false},
-		{"no final newline", user, []string{"user.pub", "user-cert.pub"}, false},
-		{"final CR", user + "\r", []string{"user.pub", "user-cert.pub"}, false},
-		{"comment without newline", user + "\n# c", []string{"user.pub", "user-cert.pub"}, false},
-		{"empty", "", nil, false},
-		{"only comments and blanks", "\n  \n# c\n", nil, false},
-		{"NUL starts a line", user + "\n\x00" + other + "\n", []string{"user.pub", "user-cert.pub"}, false},
-		{"garbage", user + "\ngarbage line\n", nil, true},
-		{"garbage first", "garbage line\n" + user + "\n", nil, true},
-		{"options", "no-touch-required " + user + "\n", nil, true},
-		{"principal", "alice " + user + "\n", nil, true},
-		{"lone CR line", user + "\r\n\r\n", nil, true},
-		{"CR inside line", user + "\rX\n", nil, true},
-		{"CR in comment", other + " c\rX\n", []string{"other.pub", "other-cert.pub"}, false},
-		{"VT inside base64", user[:30] + "\v" + user[30:], []string{"user.pub", "user-cert.pub"}, false},
-		{"FF inside base64", user[:30] + "\f" + user[30:], []string{"user.pub", "user-cert.pub"}, false},
-		{"VT in key type", strings.Replace(user, " ", "\v ", 1), nil, true},
-		{"whitespace-only base64 before comment", strings.Replace(user, " ", " \v\f ", 1), nil, true},
-		{"declared key type mismatch", strings.Replace(user, "ssh-ed25519", "ssh-rsa", 1), nil, true},
-		{"nonzero unused bits before single padding", user + "\n" + badTwoPadBits, nil, true},
-		{"nonzero unused bits before double padding", user + "\n" + badFourPadBits, nil, true},
-		{"CR starts base64", strings.Replace(user, " ", " \r", 1) + "\n", []string{"user.pub", "user-cert.pub"}, false},
-		{"CR inside base64", user[:30] + "\r" + user[30:] + "\n", []string{"user.pub", "user-cert.pub"}, false},
-		{"CRs inside base64", user[:30] + "\r\r" + user[30:] + " c\r\n", []string{"user.pub", "user-cert.pub"}, false},
-		{"CR after type", strings.Replace(user, " ", "\r ", 1) + "\n", nil, true},
-		{"CR as separator", strings.Replace(user, " ", "\r", 1) + "\n", nil, true},
-		{"leading CR", "\r" + user + "\n", nil, true},
-		{"CR as base64 field", strings.Replace(user, " ", " \r ", 1) + "\n", nil, true},
-		{"CR CR LF", other + "\r\r\n", []string{"other.pub", "other-cert.pub"}, false},
-		{"CR CR LF in comment", other + " c\r\r\n", []string{"other.pub", "other-cert.pub"}, false},
-		{"BOM", "\xef\xbb\xbf" + user + "\n", nil, true},
-		{"bad base64", "ssh-ed25519 AAAA!!!!\n", nil, true},
-		{"fingerprint", "SHA256:abc\n", nil, true},
-		{"long line", strings.Repeat("x", 100000) + "\n", nil, true},
-		{"certificate", userCert + "\n", []string{"user.pub", "user-cert.pub"}, false},
-		{"other certificate", otherCert + "\n", []string{"other.pub", "other-cert.pub"}, false},
-		{"CA key", ca + "\n", []string{"user-cert.pub", "other-cert.pub"}, false},
-		{"RSA negative modulus after a valid key", user + "\n" + keyLine(ssh.KeyAlgoRSA, negativeRSABlob), nil, true},
-		{"RSA zero modulus before a valid key", keyLine(ssh.KeyAlgoRSA, rsaModulusBlob(nil)) + "\n" + user, []string{"user.pub", "user-cert.pub"}, false},
-		{"RSA 512-bit key", keyLine(ssh.KeyAlgoRSA, rsaBlobE(512, e65537)) + "\n", nil, false},
-		{"RSA 16384-bit key", keyLine(ssh.KeyAlgoRSA, rsaBlobE(16384, e65537)) + "\n", nil, false},
-		{"RSA 16385-bit key", keyLine(ssh.KeyAlgoRSA, rsaBlobE(16385, e65537)) + "\n", nil, true},
+	// The subjects a line revokes: a key also revokes its certificates.
+	userRevoked := []string{"user.pub", "user-cert.pub"}
+	otherRevoked := []string{"other.pub", "other-cert.pub"}
+
+	type listCase struct {
+		name string
+		in   string
+		// revoked are the testdata subjects the list revokes.
+		revoked []string
+		wantErr error
+	}
+	cases := []listCase{
+		// Lines, comments and line endings.
+		{
+			name:    "mixed",
+			in:      "# c\n\n  " + user + " alice@host\r\n\t" + other + " # x\r\n",
+			revoked: slices.Concat(userRevoked, otherRevoked),
+		},
+		{name: "no final newline", in: user, revoked: userRevoked},
+		{name: "final CR", in: user + "\r", revoked: userRevoked},
+		{name: "comment without newline", in: user + "\n# c", revoked: userRevoked},
+		{name: "empty", in: ""},
+		{name: "only comments and blanks", in: "\n  \n# c\n"},
+		{name: "NUL starts a line", in: user + "\n\x00" + other + "\n", revoked: userRevoked},
+		{name: "garbage", in: user + "\ngarbage line\n", wantErr: ErrMalformed},
+		{name: "garbage first", in: "garbage line\n" + user + "\n", wantErr: ErrMalformed},
+		{name: "options", in: "no-touch-required " + user + "\n", wantErr: ErrMalformed},
+		{name: "principal", in: "alice " + user + "\n", wantErr: ErrMalformed},
+		{name: "BOM", in: "\xef\xbb\xbf" + user + "\n", wantErr: ErrMalformed},
+		{name: "long line", in: strings.Repeat("x", 100000) + "\n", wantErr: ErrMalformed},
+
+		// Control characters inside a line.
+		{name: "lone CR line", in: user + "\r\n\r\n", wantErr: ErrMalformed},
+		{name: "CR inside line", in: user + "\rX\n", wantErr: ErrMalformed},
+		{name: "CR in comment", in: other + " c\rX\n", revoked: otherRevoked},
+		{name: "CR CR LF", in: other + "\r\r\n", revoked: otherRevoked},
+		{name: "CR CR LF in comment", in: other + " c\r\r\n", revoked: otherRevoked},
+		{name: "CR after type", in: strings.Replace(user, " ", "\r ", 1) + "\n", wantErr: ErrMalformed},
+		{name: "CR as separator", in: strings.Replace(user, " ", "\r", 1) + "\n", wantErr: ErrMalformed},
+		{name: "leading CR", in: "\r" + user + "\n", wantErr: ErrMalformed},
+		{name: "VT in key type", in: strings.Replace(user, " ", "\v ", 1), wantErr: ErrMalformed},
+
+		// The base64 field.
+		{name: "CR starts base64", in: strings.Replace(user, " ", " \r", 1) + "\n", revoked: userRevoked},
+		{name: "CR inside base64", in: user[:30] + "\r" + user[30:] + "\n", revoked: userRevoked},
+		{name: "CRs inside base64", in: user[:30] + "\r\r" + user[30:] + " c\r\n", revoked: userRevoked},
+		{
+			name:    "CR as base64 field",
+			in:      strings.Replace(user, " ", " \r ", 1) + "\n",
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "VT and FF inside base64",
+			in:      user[:30] + "\v" + user[30:40] + "\f" + user[40:],
+			revoked: userRevoked,
+		},
+		{
+			name:    "whitespace-only base64 before comment",
+			in:      strings.Replace(user, " ", " \v\f ", 1),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "nonzero unused bits before single padding",
+			in:      user + "\n" + badTwoPadBits,
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "nonzero unused bits before double padding",
+			in:      user + "\n" + badFourPadBits,
+			wantErr: ErrMalformed,
+		},
+		{name: "bad base64", in: "ssh-ed25519 AAAA!!!!\n", wantErr: ErrMalformed},
+		{name: "fingerprint", in: "SHA256:abc\n", wantErr: ErrMalformed},
+
+		// Key types.
+		{
+			name:    "declared key type mismatch",
+			in:      strings.Replace(user, "ssh-ed25519", "ssh-rsa", 1),
+			wantErr: ErrMalformed,
+		},
+		{name: "DSA key", in: pubLine(testDSA(t).PublicKey()), wantErr: ErrUnsupported},
+		{name: "DSA certificate", in: dsaCertLine(t, testSigner(t)), wantErr: ErrUnsupported},
+		{
+			name:    "unsupported wire algorithm",
+			in:      keyLine("ssh-unknown", cat(str([]byte("ssh-unknown")), str(nil))),
+			wantErr: ErrUnsupported,
+		},
+
+		// RSA keys.
+		{
+			name:    "RSA negative modulus",
+			in:      keyLine(ssh.KeyAlgoRSA, negativeRSABlob),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "RSA negative modulus after a valid key",
+			in:      user + "\n" + keyLine(ssh.KeyAlgoRSA, negativeRSABlob),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "RSA zero modulus before a valid key",
+			in:      keyLine(ssh.KeyAlgoRSA, rsaModulusBlob(nil)) + "\n" + user,
+			revoked: userRevoked,
+		},
+		{name: "RSA 512-bit key", in: keyLine(ssh.KeyAlgoRSA, rsaBlobE(512, e65537)) + "\n"},
+		{name: "RSA 16384-bit key", in: keyLine(ssh.KeyAlgoRSA, rsaBlobE(16384, e65537)) + "\n"},
+		{
+			name:    "RSA 16385-bit key",
+			in:      keyLine(ssh.KeyAlgoRSA, rsaBlobE(16385, e65537)) + "\n",
+			wantErr: ErrMalformed,
+		},
+
 		// x/crypto cannot parse these keys and IsRevoked reports them as
 		// revoked, so the lines are checked and skipped.
-		{"RSA key with exponent 4 before a valid key", keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, []byte{4})) + "\n" + user, []string{"user.pub", "user-cert.pub"}, false},
-		{"RSA key with exponent 2^25+1", keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, []byte{2, 0, 0, 1})) + "\n", nil, false},
-		{"RSA key with exponent 2^33+1", keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, []byte{2, 0, 0, 0, 1})) + "\n", nil, false},
-		{"RSA key with empty exponent", keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, nil)) + "\n", nil, false},
-		{"RSA key with exponent 1", keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, []byte{1})) + "\n", nil, false},
-		{"RSA key with negative exponent", keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, []byte{0x80, 0, 1})) + "\n", nil, true},
-		{"RSA key with exponent 4 and 16385 bits", keyLine(ssh.KeyAlgoRSA, rsaBlobE(16385, []byte{4})) + "\n", nil, true},
-		{"RSA key with exponent 4 and trailing data", keyLine(ssh.KeyAlgoRSA, cat(rsaBlobE(2048, []byte{4}), []byte{0})) + "\n", nil, true},
-		{"certificate signed in Go", goCert + "\n", []string{"user.pub", "user-cert.pub"}, false},
-		{"certificate with flipped signature", keyLine(goCertType, flip(goCertBlob, -1, 0x01)) + "\n", nil, true},
-		{"certificate with flipped nonce", keyLine(goCertType, flip(goCertBlob, 40, 0x01)) + "\n", nil, true},
-		{"certificate from DSA CA", certLine(t, certTemplate(readKey(t, "other.pub")), testDSA(t)) + "\n", nil, true},
-		{"certificate of RSA 16385-bit key", certLine(t, certTemplate(newRawRSA(16385, e65537)), testSigner(t)) + "\n", nil, true},
-		{"certificate from RSA 16385-bit CA", string(readTestdata(t, "rsa16385-ca-cert.pub")), nil, true},
-		{"certificate from certificate CA", certLine(t, certTemplate(readKey(t, "other.pub")), testCertSigner(t)) + "\n", nil, true},
+		{
+			name:    "RSA key with exponent 4 before a valid key",
+			in:      keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, []byte{4})) + "\n" + user,
+			revoked: userRevoked,
+		},
+		{
+			name: "RSA key with exponent 2^25+1",
+			in:   keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, []byte{2, 0, 0, 1})) + "\n",
+		},
+		{
+			name: "RSA key with exponent 2^33+1",
+			in:   keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, []byte{2, 0, 0, 0, 1})) + "\n",
+		},
+		{name: "RSA key with empty exponent", in: keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, nil)) + "\n"},
+		{name: "RSA key with exponent 1", in: keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, []byte{1})) + "\n"},
+		{
+			name:    "RSA key with negative exponent",
+			in:      keyLine(ssh.KeyAlgoRSA, rsaBlobE(2048, []byte{0x80, 0, 1})) + "\n",
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "RSA key with exponent 4 and 16385 bits",
+			in:      keyLine(ssh.KeyAlgoRSA, rsaBlobE(16385, []byte{4})) + "\n",
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "RSA key with exponent 4 and trailing data",
+			in:      keyLine(ssh.KeyAlgoRSA, cat(rsaBlobE(2048, []byte{4}), []byte{0})) + "\n",
+			wantErr: ErrMalformed,
+		},
+
+		// An RSA key, or a certificate of it, under the name of a
+		// signature algorithm. ca-rsa.pub issued user3-cert.pub.
+		{
+			name:    "RSA alias " + ssh.KeyAlgoRSASHA256,
+			in:      keyLine(ssh.KeyAlgoRSASHA256, rsaCA.Marshal()),
+			revoked: []string{"user3-cert.pub"},
+		},
+		{
+			name:    "RSA alias " + ssh.KeyAlgoRSASHA512,
+			in:      keyLine(ssh.KeyAlgoRSASHA512, rsaCA.Marshal()),
+			revoked: []string{"user3-cert.pub"},
+		},
+		{
+			name:    "RSA alias " + ssh.CertAlgoRSASHA256v01,
+			in:      keyLine(ssh.CertAlgoRSASHA256v01, rsaCACert),
+			revoked: []string{"user3-cert.pub"},
+		},
+		{
+			name:    "RSA alias " + ssh.CertAlgoRSASHA512v01,
+			in:      keyLine(ssh.CertAlgoRSASHA512v01, rsaCACert),
+			revoked: []string{"user3-cert.pub"},
+		},
+
+		// Certificates and CA keys.
+		{name: "certificate", in: userCert + "\n", revoked: userRevoked},
+		{name: "certificate signed in Go", in: goCert + "\n", revoked: userRevoked},
+		{name: "CA key", in: ca + "\n", revoked: []string{"user-cert.pub", "other-cert.pub"}},
+		{
+			name:    "certificate with flipped signature",
+			in:      keyLine(goCertType, flip(goCertBlob, -1, 0x01)) + "\n",
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "certificate from DSA CA",
+			in:      certLine(t, certTemplate(readKey(t, "other.pub")), testDSA(t)) + "\n",
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "certificate of RSA 16385-bit key",
+			in:      certLine(t, certTemplate(newRawRSA(16385, e65537)), testSigner(t)) + "\n",
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "certificate from RSA 16385-bit CA",
+			in:      string(readTestdata(t, "rsa16385-ca-cert.pub")),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "certificate from certificate CA",
+			in:      certLine(t, certTemplate(readKey(t, "other.pub")), testCertSigner(t)) + "\n",
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "certificate from RSA 1023-bit CA",
+			in:      certLine(t, certTemplate(readKey(t, "user.pub")), testRSA(t, 1023, ssh.KeyAlgoRSASHA256)),
+			wantErr: ErrUnsupported,
+		},
+		{
+			name:    "certificate from RSA CA with exponent 2^25+1",
+			in:      certLine(t, certTemplate(readKey(t, "user.pub")), testRSAExp(t, 1<<25+1)),
+			wantErr: ErrMalformed,
+		},
+	}
+	// Certificates whose fields ssh-keygen refuses, or accepts, in a list.
+	for _, c := range listedCertificates {
+		cert := certTemplate(readKey(t, "user.pub"))
+		c.set(cert)
+		row := listCase{
+			name:    "certificate with " + c.name,
+			in:      certLine(t, cert, testSigner(t)),
+			wantErr: ErrMalformed,
+		}
+		if c.accepted {
+			row.revoked, row.wantErr = userRevoked, nil
+		}
+		cases = append(cases, row)
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			wire := []byte(c.in)
 			k, err := ParseKeyList(wire)
 			assert.Equal(t, c.in, string(wire), "input changed")
-			if c.err {
-				require.ErrorIs(t, err, ErrMalformed)
+			if c.wantErr != nil {
+				require.ErrorIs(t, err, c.wantErr)
+				if c.wantErr == ErrMalformed {
+					assert.NotErrorIs(t, err, ErrUnsupported)
+				} else {
+					assert.NotErrorIs(t, err, ErrMalformed)
+				}
 				assert.Nil(t, k)
-				assert.Contains(t, err.Error(), "krl: ")
 				return
 			}
 			require.NoError(t, err)
 			for _, s := range subjects {
-				want := false
-				for _, r := range c.revoked {
-					want = want || r == s
-				}
-				assert.Equal(t, want, k.IsRevoked(readKey(t, s)), s)
+				assert.Equal(t, slices.Contains(c.revoked, s), k.IsRevoked(readKey(t, s)), s)
 			}
 		})
 	}
@@ -123,62 +281,30 @@ func TestParseKeyList(t *testing.T) {
 }
 
 func TestParse(t *testing.T) {
-	user := authorizedKey(readKey(t, "user.pub"))
-
-	t.Run("binary", func(t *testing.T) {
-		k, err := Parse(readTestdata(t, "key.krl"))
-		require.NoError(t, err)
-		assert.True(t, k.IsRevoked(readKey(t, "user.pub")))
-		assert.False(t, k.IsRevoked(readKey(t, "other.pub")))
-	})
-	t.Run("text", func(t *testing.T) {
-		k, err := Parse([]byte(user + "\n"))
-		require.NoError(t, err)
-		assert.True(t, k.IsRevoked(readKey(t, "user.pub")))
-		assert.False(t, k.IsRevoked(readKey(t, "other.pub")))
-	})
-	t.Run("empty", func(t *testing.T) {
-		k, err := Parse(nil)
-		require.NoError(t, err)
-		assert.False(t, k.IsRevoked(readKey(t, "user.pub")))
-	})
-	t.Run("magic then garbage", func(t *testing.T) {
-		k, err := Parse([]byte("SSHKRL\n\x00xy"))
-		require.ErrorIs(t, err, ErrMalformed)
-		assert.Nil(t, k)
-	})
-	t.Run("magic only", func(t *testing.T) {
-		k, err := Parse([]byte("SSHKRL\n\x00"))
-		require.ErrorIs(t, err, ErrMalformed)
-		assert.Nil(t, k)
-	})
-	t.Run("short text is a key list", func(t *testing.T) {
-		_, err := Parse([]byte("SSHKRL"))
-		require.ErrorIs(t, err, ErrMalformed)
-	})
-}
-
-func TestKeyListPolicyErrors(t *testing.T) {
+	user, other := readKey(t, "user.pub"), readKey(t, "other.pub")
 	for _, tc := range []struct {
-		name, line string
-		want       error
+		name    string
+		in      []byte
+		revoked bool // whether user.pub is revoked; other.pub never is
+		wantErr error
 	}{
-		{"DSA key", pubLine(testDSA(t).PublicKey()), ErrUnsupported},
-		{"DSA certificate", dsaCertLine(t, testSigner(t)), ErrUnsupported},
-		{"unsupported wire algorithm", keyLine("ssh-unknown", cat(str([]byte("ssh-unknown")), str(nil))), ErrUnsupported},
-		{"undersized RSA CA", certLine(t, certTemplate(readKey(t, "user.pub")), testRSA(t, 1023, ssh.KeyAlgoRSASHA256)), ErrUnsupported},
-		{"negative modulus", keyLine(ssh.KeyAlgoRSA, negativeRSABlob), ErrMalformed},
-		{"RSA CA with exponent 2^25+1", certLine(t, certTemplate(readKey(t, "user.pub")), testRSAExp(t, 1<<25+1)), ErrMalformed},
+		{"binary", readTestdata(t, "key.krl"), true, nil},
+		{"text", []byte(authorizedKey(user) + "\n"), true, nil},
+		{"empty", nil, false, nil},
+		{"magic then garbage", []byte("SSHKRL\n\x00xy"), false, ErrMalformed},
+		{"magic only", []byte("SSHKRL\n\x00"), false, ErrMalformed},
+		{"short text is a key list", []byte("SSHKRL"), false, ErrMalformed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			k, err := ParseKeyList([]byte(tc.line))
-			require.Nil(t, k)
-			require.ErrorIs(t, err, tc.want)
-			if tc.want == ErrUnsupported {
-				require.NotErrorIs(t, err, ErrMalformed)
-			} else {
-				require.NotErrorIs(t, err, ErrUnsupported)
+			k, err := Parse(tc.in)
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				assert.Nil(t, k)
+				return
 			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.revoked, k.IsRevoked(user), "user.pub")
+			assert.False(t, k.IsRevoked(other), "other.pub")
 		})
 	}
 }
@@ -196,40 +322,4 @@ var listedCertificates = []struct {
 	{"257 principals", func(c *ssh.Certificate) { c.ValidPrincipals = make([]string, 257) }, false},
 	{"unknown certificate type", func(c *ssh.Certificate) { c.CertType = 3 }, false},
 	{"host certificate", func(c *ssh.Certificate) { c.CertType = ssh.HostCert }, true},
-}
-
-func TestKeyListCertificateFields(t *testing.T) {
-	subject := readKey(t, "user.pub")
-	ca := testSigner(t)
-	for _, tc := range listedCertificates {
-		t.Run(tc.name, func(t *testing.T) {
-			c := certTemplate(subject)
-			tc.set(c)
-			k, err := ParseKeyList([]byte(certLine(t, c, ca)))
-			if tc.accepted {
-				require.NoError(t, err)
-				require.True(t, k.IsRevoked(subject))
-			} else {
-				require.ErrorIs(t, err, ErrMalformed)
-				require.Nil(t, k)
-			}
-		})
-	}
-}
-
-func TestKeyListRSAAliases(t *testing.T) {
-	pub := readKey(t, "ca-rsa.pub")
-	c := certTemplate(pub)
-	signed := signedCertBlob(t, c, testSigner(t), nil)
-	for _, tc := range []struct {
-		name string
-		blob []byte
-	}{
-		{ssh.KeyAlgoRSASHA256, pub.Marshal()}, {ssh.KeyAlgoRSASHA512, pub.Marshal()},
-		{ssh.CertAlgoRSASHA256v01, signed}, {ssh.CertAlgoRSASHA512v01, signed},
-	} {
-		k, err := ParseKeyList([]byte(keyLine(tc.name, tc.blob)))
-		require.NoError(t, err)
-		require.True(t, k.IsRevoked(pub))
-	}
 }

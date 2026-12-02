@@ -176,9 +176,27 @@ var rsaDigestInfo = map[string]struct {
 	prefix []byte
 	hash   crypto.Hash
 }{
-	ssh.KeyAlgoRSA:       {[]byte{0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14}, crypto.SHA1},
-	ssh.KeyAlgoRSASHA256: {[]byte{0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20}, crypto.SHA256},
-	ssh.KeyAlgoRSASHA512: {[]byte{0x30, 0x51, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x03, 0x05, 0x00, 0x04, 0x40}, crypto.SHA512},
+	ssh.KeyAlgoRSA: {
+		prefix: []byte{
+			0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02,
+			0x1a, 0x05, 0x00, 0x04, 0x14,
+		},
+		hash: crypto.SHA1,
+	},
+	ssh.KeyAlgoRSASHA256: {
+		prefix: []byte{
+			0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01,
+			0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20,
+		},
+		hash: crypto.SHA256,
+	},
+	ssh.KeyAlgoRSASHA512: {
+		prefix: []byte{
+			0x30, 0x51, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01,
+			0x65, 0x03, 0x04, 0x02, 0x03, 0x05, 0x00, 0x04, 0x40,
+		},
+		hash: crypto.SHA512,
+	},
 }
 
 // rsaKey is an RSA key whose modulus is a product of primes of at most
@@ -381,6 +399,26 @@ func newDSAKey(t testing.TB) *testKey {
 			r.FillBytes(blob[:20])
 			s.FillBytes(blob[20:])
 			return &ssh.Signature{Format: ssh.InsecureKeyAlgoDSA, Blob: blob}
+		}}
+}
+
+// newOversizedRSAKey returns an RSA key with a random modulus of exactly
+// bits bits, whose signatures are random bytes of the modulus size. It
+// is not a valid key: use it only where the size alone must refuse it.
+func newOversizedRSAKey(t testing.TB, bits int) *testKey {
+	t.Helper()
+	n, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), uint(bits-1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.SetBit(n, bits-1, 1).SetBit(n, 0, 1)
+	return &testKey{typ: ssh.KeyAlgoRSA, blob: cat(str([]byte(ssh.KeyAlgoRSA)), mpint(e65537), mpint(n)),
+		sign: func([]byte) *ssh.Signature {
+			b := make([]byte, (bits+7)/8)
+			if _, err := rand.Read(b); err != nil {
+				t.Fatal(err)
+			}
+			return &ssh.Signature{Format: ssh.KeyAlgoRSASHA512, Blob: b}
 		}}
 }
 

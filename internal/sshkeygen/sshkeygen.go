@@ -16,7 +16,12 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// ParityVersion is the minimum OpenSSH release for parity tests.
+// ParityVersion is the oldest OpenSSH release the parity tests support;
+// [New] skips, or fails, a test against an older one. It is a minimum,
+// not a reference: a parity test must hold for every release from this
+// one on that CI runs, which are this one, the latest and the macOS
+// runner's own. Where releases differ, a test checks only what holds
+// for all of them, or asks [Runner.Version].
 const ParityVersion = "10.3"
 
 var versionRe = regexp.MustCompile(`OpenSSH.*?_(\d+)\.(\d+)`)

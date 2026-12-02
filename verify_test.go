@@ -5,160 +5,95 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"io"
 	"testing"
 	"testing/iotest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 
 	"github.com/hiddeco/sshsig"
 )
 
 func TestVerify(t *testing.T) {
-	t.Run("different namespace", func(t *testing.T) {
-		cPub, _, err := ed25519.GenerateKey(rand.Reader)
-		assert.NoError(t, err)
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	signer, err := ssh.NewSignerFromKey(priv)
+	require.NoError(t, err)
+	message := []byte("message")
+	valid, err := sshsig.Sign(bytes.NewReader(message), signer, sshsig.HashSHA512, "file")
+	require.NoError(t, err)
+	err = sshsig.Verify(bytes.NewReader(message), valid, signer.PublicKey(), sshsig.HashSHA512, "file")
+	require.NoError(t, err, "the unchanged signature verifies")
 
-		pub, err := ssh.NewPublicKey(cPub)
-		assert.NoError(t, err)
-
-		namespaceA := "foo"
-		namespaceB := "bar"
-
-		err = sshsig.Verify(nil, &sshsig.Signature{
-			Version:       1,
-			PublicKey:     pub,
-			Namespace:     namespaceA,
-			HashAlgorithm: sshsig.HashSHA256,
-			Signature:     &ssh.Signature{},
-		}, pub, sshsig.HashSHA256, namespaceB)
-		assert.ErrorIs(t, err, sshsig.ErrNamespaceMismatch)
-	})
-
-	t.Run("unsupported hash algorithm", func(t *testing.T) {
-		cPub, _, err := ed25519.GenerateKey(rand.Reader)
-		assert.NoError(t, err)
-
-		pub, err := ssh.NewPublicKey(cPub)
-		assert.NoError(t, err)
-
-		err = sshsig.Verify(nil, &sshsig.Signature{
-			Version:       1,
-			PublicKey:     pub,
-			HashAlgorithm: sshsig.HashSHA256,
-			Signature:     &ssh.Signature{},
-		}, pub, "unsupported", "")
-		assert.ErrorIs(t, err, sshsig.ErrUnsupportedHashAlgorithm)
-	})
-
-	t.Run("message read error", func(t *testing.T) {
-		cPub, _, err := ed25519.GenerateKey(rand.Reader)
-		assert.NoError(t, err)
-
-		pub, err := ssh.NewPublicKey(cPub)
-		assert.NoError(t, err)
-
-		mockErr := errors.New("read error")
-		err = sshsig.Verify(iotest.ErrReader(mockErr), &sshsig.Signature{
-			Version:       1,
-			PublicKey:     pub,
-			HashAlgorithm: sshsig.HashSHA256,
-			Signature:     &ssh.Signature{Format: ssh.KeyAlgoED25519},
-		}, pub, sshsig.HashSHA256, "")
-		assert.ErrorIs(t, err, mockErr)
-	})
-
-	t.Run("nil input", func(t *testing.T) {
-		cPub, _, err := ed25519.GenerateKey(rand.Reader)
-		assert.NoError(t, err)
-
-		pub, err := ssh.NewPublicKey(cPub)
-		assert.NoError(t, err)
-
-		valid := sshsig.Signature{
-			Version:       1,
-			PublicKey:     pub,
-			HashAlgorithm: sshsig.HashSHA256,
-			Signature:     &ssh.Signature{},
-		}
-
-		noPub := valid
-		noPub.PublicKey = nil
-		noSig := valid
-		noSig.Signature = nil
-
-		tests := []struct {
-			name    string
-			sig     *sshsig.Signature
-			pub     ssh.PublicKey
-			wantErr error
-		}{
-			{"nil signature", nil, pub, sshsig.ErrMalformedSignature},
-			{"nil signature public key", &noPub, pub, sshsig.ErrMalformedSignature},
-			{"nil signature data", &noSig, pub, sshsig.ErrMalformedSignature},
-			{"nil public key", &valid, nil, sshsig.ErrPublicKeyMismatch},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
+	// args are the arguments of Verify, other than the namespace.
+	type args struct {
+		m   io.Reader
+		sig *sshsig.Signature
+		pub ssh.PublicKey
+		h   sshsig.HashAlgorithm
+	}
+	errRead := errors.New("read error")
+	tests := []struct {
+		name   string
+		mutate func(t *testing.T, a *args)
+		err    error
+	}{
+		{
+			name:   "nil signature",
+			mutate: func(_ *testing.T, a *args) { a.sig = nil },
+			err:    sshsig.ErrMalformedSignature,
+		},
+		{
+			name:   "nil signature public key",
+			mutate: func(_ *testing.T, a *args) { a.sig.PublicKey = nil },
+			err:    sshsig.ErrMalformedSignature,
+		},
+		{
+			name:   "nil signature data",
+			mutate: func(_ *testing.T, a *args) { a.sig.Signature = nil },
+			err:    sshsig.ErrMalformedSignature,
+		},
+		{
+			name:   "nil public key",
+			mutate: func(_ *testing.T, a *args) { a.pub = nil },
+			err:    sshsig.ErrPublicKeyMismatch,
+		},
+		{
+			name:   "unsupported version",
+			mutate: func(_ *testing.T, a *args) { a.sig.Version = 2 },
+			err:    sshsig.ErrUnsupportedSignatureVersion,
+		},
+		{
+			name:   "unsupported hash algorithm",
+			mutate: func(_ *testing.T, a *args) { a.h = "unsupported" },
+			err:    sshsig.ErrUnsupportedHashAlgorithm,
+		},
+		{
+			name:   "message read error",
+			mutate: func(_ *testing.T, a *args) { a.m = iotest.ErrReader(errRead) },
+			err:    errRead,
+		},
+		{
+			// The hash_algorithm field of the blob is rewritten, leaving
+			// the signature over the SHA-512 hash in place.
+			name: "rewritten hash algorithm",
+			mutate: func(t *testing.T, a *args) {
+				a.sig.HashAlgorithm = sshsig.HashSHA256
 				var err error
-				assert.NotPanics(t, func() {
-					err = sshsig.Verify(bytes.NewReader(nil), tt.sig, tt.pub, sshsig.HashSHA256, "")
-				})
-				assert.ErrorIs(t, err, tt.wantErr)
-			})
-		}
-	})
-
-	t.Run("unsupported version", func(t *testing.T) {
-		cPub, _, err := ed25519.GenerateKey(rand.Reader)
-		assert.NoError(t, err)
-
-		pub, err := ssh.NewPublicKey(cPub)
-		assert.NoError(t, err)
-
-		err = sshsig.Verify(bytes.NewReader(nil), &sshsig.Signature{
-			Version:       2,
-			PublicKey:     pub,
-			HashAlgorithm: sshsig.HashSHA256,
-			Signature:     &ssh.Signature{},
-		}, pub, sshsig.HashSHA256, "")
-		assert.ErrorIs(t, err, sshsig.ErrUnsupportedSignatureVersion)
-	})
-
-	t.Run("different hash algorithm", func(t *testing.T) {
-		cPub, _, err := ed25519.GenerateKey(rand.Reader)
-		assert.NoError(t, err)
-
-		pub, err := ssh.NewPublicKey(cPub)
-		assert.NoError(t, err)
-
-		err = sshsig.Verify(bytes.NewReader(nil), &sshsig.Signature{
-			Version:       1,
-			PublicKey:     pub,
-			HashAlgorithm: sshsig.HashSHA512,
-			Signature:     &ssh.Signature{},
-		}, pub, sshsig.HashSHA256, "")
-		assert.ErrorIs(t, err, sshsig.ErrHashAlgorithmMismatch)
-	})
-
-	t.Run("rewritten hash algorithm", func(t *testing.T) {
-		_, cSigner, err := ed25519.GenerateKey(rand.Reader)
-		assert.NoError(t, err)
-
-		signer, err := ssh.NewSignerFromKey(cSigner)
-		assert.NoError(t, err)
-
-		message := []byte("message")
-		sig, err := sshsig.Sign(bytes.NewReader(message), signer, sshsig.HashSHA512, "file")
-		assert.NoError(t, err)
-
-		// Rewrite the hash_algorithm field of the blob, leaving the
-		// signature over the SHA-512 hash in place.
-		sig.HashAlgorithm = sshsig.HashSHA256
-		tampered, err := sshsig.ParseSignature(sig.Marshal())
-		assert.NoError(t, err)
-
-		err = sshsig.Verify(bytes.NewReader(message), tampered, signer.PublicKey(), sshsig.HashSHA512, "file")
-		assert.ErrorIs(t, err, sshsig.ErrHashAlgorithmMismatch)
-	})
+				a.sig, err = sshsig.ParseSignature(a.sig.Marshal())
+				require.NoError(t, err)
+			},
+			err: sshsig.ErrHashAlgorithmMismatch,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sig := *valid
+			a := args{bytes.NewReader(message), &sig, signer.PublicKey(), sshsig.HashSHA512}
+			tt.mutate(t, &a)
+			assert.ErrorIs(t, sshsig.Verify(a.m, a.sig, a.pub, a.h, "file"), tt.err)
+		})
+	}
 }

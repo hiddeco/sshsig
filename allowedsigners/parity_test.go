@@ -109,9 +109,6 @@ func (w *parityWorld) verify(path, principal string, s sigKey, at string) (out s
 // line is refused is the same for Go and ssh-keygen, and an accepted line
 // verifies the case's signature.
 type parseParity struct {
-	// stricter, if not empty, describes the difference where Parse
-	// refuses a line ssh-keygen accepts.
-	stricter string
 	// principal is the -I of -Y verify; empty means "a@x".
 	principal string
 	// sig is the signature checked; its zero value is signer's in "file".
@@ -129,6 +126,9 @@ type parseParity struct {
 	// noVerify skips -Y verify, which cannot name the principal; -Y
 	// find-principals must still match the line.
 	noVerify bool
+	// varies marks a line Go refuses that ssh-keygen accepts or refuses,
+	// with reason, depending on its version and platform.
+	varies bool
 }
 
 // parseParities holds a parseParity for every parseCases case, by name.
@@ -162,30 +162,32 @@ var parseParities = map[string]parseParity{
 	// Patterns of 1023 bytes or more are kept as written; -Y verify then
 	// matches no principal, or no namespace, on the line, while
 	// find-principals selects it.
-	"long principal pattern":                       {reason: genericFailure},
-	"long negated principal pattern":               {reason: genericFailure},
-	"long namespace pattern":                       {reason: `not permitted for use in signature namespace "file"`},
-	"unquoted valid-after":                         {reason: "bad options: missing start quote"},
-	"unquoted namespaces":                          {reason: "bad options: missing start quote"},
-	"namespaces without value":                     {reason: "bad options: missing start quote"},
-	"duplicate namespaces":                         {reason: `bad options: multiple "namespaces" clauses`},
-	"duplicate namespaces, other case":             {reason: `bad options: multiple "namespaces" clauses`},
-	"duplicate valid-after":                        {reason: `bad options: multiple "valid-after" clauses`},
-	"unterminated option quote":                    {reason: "invalid options"},
-	"escaped closing quote":                        {reason: "invalid options"},
-	"trailing comma":                               {reason: "bad options: unexpected end-of-options"},
-	"only commas":                                  {reason: "bad options: unexpected end-of-options"},
-	"hash in options":                              {reason: "bad options: unknown key option"},
-	"hash as options":                              {reason: "bad options: unknown key option"},
-	"hash before key":                              {reason: "invalid key"},
-	"no blank before hash":                         {reason: "invalid key"},
-	"text after value":                             {reason: "bad options: unknown key option"},
-	"quoted option":                                {reason: "bad options: unknown key option"},
-	"cert-authority with value":                    {reason: "bad options: unknown key option"},
-	"namespaces without equals":                    {reason: "bad options: unknown key option"},
-	"CR after options":                             {reason: "invalid key"},
-	"valid-before at epoch":                        {reason: `bad options: invalid "valid-before" time`},
-	"valid-before year 1":                          {reason: `bad options: invalid "valid-before" time`},
+	"long principal pattern":           {reason: genericFailure},
+	"long negated principal pattern":   {reason: genericFailure},
+	"long namespace pattern":           {reason: `not permitted for use in signature namespace "file"`},
+	"unquoted valid-after":             {reason: "bad options: missing start quote"},
+	"unquoted namespaces":              {reason: "bad options: missing start quote"},
+	"namespaces without value":         {reason: "bad options: missing start quote"},
+	"duplicate namespaces":             {reason: `bad options: multiple "namespaces" clauses`},
+	"duplicate namespaces, other case": {reason: `bad options: multiple "namespaces" clauses`},
+	"duplicate valid-after":            {reason: `bad options: multiple "valid-after" clauses`},
+	"unterminated option quote":        {reason: "invalid options"},
+	"escaped closing quote":            {reason: "invalid options"},
+	"trailing comma":                   {reason: "bad options: unexpected end-of-options"},
+	"only commas":                      {reason: "bad options: unexpected end-of-options"},
+	"hash in options":                  {reason: "bad options: unknown key option"},
+	"hash as options":                  {reason: "bad options: unknown key option"},
+	"hash before key":                  {reason: "invalid key"},
+	"no blank before hash":             {reason: "invalid key"},
+	"text after value":                 {reason: "bad options: unknown key option"},
+	"quoted option":                    {reason: "bad options: unknown key option"},
+	"cert-authority with value":        {reason: "bad options: unknown key option"},
+	"namespaces without equals":        {reason: "bad options: unknown key option"},
+	"CR after options":                 {reason: "invalid key"},
+	"valid-before at epoch":            {reason: `bad options: invalid "valid-before" time`},
+	// ssh-keygen 10.6p2 on Linux accepts the line and verifies against
+	// it; 10.3p1 on Linux and 10.6 on macOS refuse it.
+	"valid-before year 1":                          {reason: `bad options: invalid "valid-before" time`, varies: true},
 	"bad time":                                     {reason: `bad options: invalid "valid-after" time`},
 	"empty time":                                   {reason: `bad options: invalid "valid-before" time`},
 	"valid-before equals valid-after":              {reason: `bad options: "valid-before" time is before "valid-after"`},
@@ -210,6 +212,7 @@ var parseParities = map[string]parseParity{
 	"certificate with bad CA signature":            {reason: "invalid key"},
 	"certificate type 3":                           {reason: "invalid key"},
 	"certificate of RSA 512-bit key":               {reason: "invalid key"},
+	"certificate from RSA 1023-bit CA":             {reason: "invalid key"},
 }
 
 // TestParity_Parse checks that ssh-keygen refuses a line, with the
@@ -258,10 +261,12 @@ func TestParity_Parse(t *testing.T) {
 			out, code := w.verify(path, principal, sig, at)
 
 			switch {
-			case p.stricter != "":
-				require.Error(t, perr, "a stricter case is one Go refuses")
-				assert.False(t, refused, "ssh-keygen refuses the line: %s", stderr)
-				assert.Equal(t, 0, code, "ssh-keygen rejects the signature: %s", out)
+			case perr != nil && p.varies:
+				if refused {
+					assert.Contains(t, stderr, path+":1: "+p.reason, "Go: %v", perr)
+					assert.NotEqual(t, 0, code, "ssh-keygen refuses the line and verifies: %s", out)
+				}
+				t.Logf("ssh-keygen refuses the line: %v; -Y verify exit status %d: %s", refused, code, out)
 			case perr != nil:
 				require.NotEmpty(t, p.reason, "Go refuses the line: %v", perr)
 				assert.Contains(t, stderr, path+":1: "+p.reason, "Go: %v", perr)
@@ -290,14 +295,10 @@ func TestParity_Parse(t *testing.T) {
 
 // fileParity is a whole allowed signers file for TestParity_ParseFile.
 type fileParity struct {
-	name string
-	// stricter, if not empty, describes the difference where ParseAll
-	// refuses a line ssh-keygen accepts.
-	stricter string
-	content  func(w *parityWorld) string
+	name    string
+	content func(w *parityWorld) string
 	// good is whether ssh-keygen -Y verify accepts signer's signature
-	// for a@x in "file"; Go must find an entry for signer then too,
-	// except in a stricter case.
+	// for a@x in "file"; Go must find an entry for signer then too.
 	good bool
 }
 
@@ -309,38 +310,58 @@ func fileParities() []fileParity {
 	cases := []fileParity{
 		// Only the bad lines are refused. With other's key no
 		// line matches, so ssh-keygen reads, and reports, every line.
-		{name: "refuses only bad lines",
-			content: func(w *parityWorld) string { return parseAllInput(other(w)) }},
+		{
+			name:    "refuses only bad lines",
+			content: func(w *parityWorld) string { return parseAllInput(other(w)) },
+		},
 		// ssh-keygen stops at the first line matching the key.
-		{name: "bad lines before a good one", good: true,
+		{
+			name: "bad lines before a good one",
+			good: true,
 			content: func(w *parityWorld) string {
 				return "a@x bogus " + signer(w) + "\nb@x\n# c\na@x " + signer(w) + "\n"
-			}},
-		// Every TestParse line in one file, for other's key.
-		{name: "every TestParse line",
+			},
+		},
+		// Every TestParse line in one file, for other's key, except those
+		// whose verdict varies by build, which TestParity_Parse checks.
+		{
+			name: "every TestParse line",
 			content: func(w *parityWorld) string {
 				var b strings.Builder
 				for _, c := range parseCases(w.t, w.other) {
+					if parseParities[c.name].varies {
+						continue
+					}
 					b.WriteString(c.in + "\n")
 				}
 				return b.String()
-			}},
+			},
+		},
 		// ssh-keygen reads a line of any length. Here only line 1
 		// names a@x, so it must be read whole.
-		{name: "line with a 2 MiB comment", good: true,
+		{
+			name: "line with a 2 MiB comment",
+			good: true,
 			content: func(w *parityWorld) string {
 				return "a@x " + signer(w) + " " + strings.Repeat("c", 2<<20) + "\r\nb@x " + signer(w) + "\n"
-			}},
+			},
+		},
 		// The long line does not match, and counts as one line: the bad
 		// line after it is line 2.
-		{name: "bad line after a 2 MiB line", good: true,
+		{
+			name: "bad line after a 2 MiB line",
+			good: true,
 			content: func(w *parityWorld) string {
 				return "b@x " + other(w) + " " + strings.Repeat("c", 2<<20) + "\r\nb@x\na@x " + signer(w) + "\n"
-			}},
+			},
+		},
 	}
 	for name, in := range lineEndingInputs("K") {
-		cases = append(cases, fileParity{name: "line endings: " + name, good: true,
-			content: func(w *parityWorld) string { return strings.ReplaceAll(in, "K", signer(w)) }})
+		cases = append(cases, fileParity{
+			name:    "line endings: " + name,
+			good:    true,
+			content: func(w *parityWorld) string { return strings.ReplaceAll(in, "K", signer(w)) },
+		})
 	}
 	sort.Slice(cases, func(i, j int) bool { return cases[i].name < cases[j].name })
 	return cases
@@ -393,14 +414,8 @@ func TestParity_ParseFile(t *testing.T) {
 			sshRefused := refusedLines(stderr, path)
 			out, code := w.verify(path, "a@x", sig, parityVerifyAt)
 
-			if c.stricter != "" {
-				assert.NotEmpty(t, goRefused, "a stricter case is one Go refuses")
-				assert.Empty(t, sshRefused, "ssh-keygen refuses: %s", stderr)
-				assert.False(t, goFound)
-			} else {
-				assert.Equal(t, sshRefused, goRefused, "refused lines; ssh-keygen: %s", stderr)
-				assert.Equal(t, c.good, goFound, "Go finds the signer's line")
-			}
+			assert.Equal(t, sshRefused, goRefused, "refused lines; ssh-keygen: %s", stderr)
+			assert.Equal(t, c.good, goFound, "Go finds the signer's line")
 			if c.good {
 				assert.Equal(t, 0, code, "ssh-keygen rejects the signature: %s", out)
 			} else {
@@ -410,8 +425,8 @@ func TestParity_ParseFile(t *testing.T) {
 	}
 }
 
-// stricterZone is the difference of the stricter boundParities, and of
-// the listCases that read a bound written without "Z".
+// stricterZone is the difference of the listCases that read a bound
+// written without "Z".
 const stricterZone = `a bound without "Z" counts only where every UTC offset accepts the time`
 
 // boundParity checks one bound written without "Z" against ssh-keygen in
@@ -421,45 +436,88 @@ type boundParity struct {
 	name, zone, options string
 	// at is a "Z" verify time.
 	at string
-	// stricter is set when ssh-keygen verifies at but the Entry is not
-	// definitely valid there.
-	stricter string
-	// platform is set when the reading ssh-keygen picks depends on the
-	// platform it runs on, and at lies between the readings: only the
+	// varies is set when at lies between the readings of the bound that
+	// ssh-keygen makes, depending on its version and platform: only the
 	// guarantees that hold for every reading are checked.
-	platform bool
+	varies bool
 }
 
 // boundParities cover daylight saving: the strict bounds of
 // an Entry never admit a time ssh-keygen rejects, and the lenient ones
 // admit every time it accepts.
 var boundParities = []boundParity{
-	// ssh-keygen reads 14:00 in Amsterdam as 13:00Z all year. The strict
-	// valid-before is 12:00Z in June.
-	{name: "valid-before, before both readings", zone: "Europe/Amsterdam",
-		options: `valid-before="202406011400"`, at: "202406011159Z"},
-	{name: "valid-before, between the readings", zone: "Europe/Amsterdam",
-		options: `valid-before="202406011400"`, at: "202406011230Z", stricter: stricterZone},
-	{name: "valid-before, at ssh-keygen's reading", zone: "Europe/Amsterdam",
-		options: `valid-before="202406011400"`, at: "202406011300Z", stricter: stricterZone},
-	{name: "valid-before, after both readings", zone: "Europe/Amsterdam",
-		options: `valid-before="202406011400"`, at: "202406011301Z"},
-	{name: "valid-after, before both readings", zone: "Europe/Amsterdam",
-		options: `valid-after="202406011400"`, at: "202406011159Z"},
-	{name: "valid-after, at ssh-keygen's reading", zone: "Europe/Amsterdam",
-		options: `valid-after="202406011400"`, at: "202406011300Z"},
+	// OpenSSH 10.5 and earlier read 14:00 in Amsterdam as 13:00Z all
+	// year, at the standard offset; 10.6 reads it at the offset in
+	// force, 12:00Z in June. The strict valid-before is 12:00Z in June.
+	{
+		name:    "valid-before, before both readings",
+		zone:    "Europe/Amsterdam",
+		options: `valid-before="202406011400"`,
+		at:      "202406011159Z",
+	},
+	{
+		name:    "valid-before, between the readings",
+		zone:    "Europe/Amsterdam",
+		options: `valid-before="202406011400"`,
+		at:      "202406011230Z",
+		varies:  true,
+	},
+	{
+		name:    "valid-before, at the later reading",
+		zone:    "Europe/Amsterdam",
+		options: `valid-before="202406011400"`,
+		at:      "202406011300Z",
+		varies:  true,
+	},
+	{
+		name:    "valid-before, after both readings",
+		zone:    "Europe/Amsterdam",
+		options: `valid-before="202406011400"`,
+		at:      "202406011301Z",
+	},
+	{
+		name:    "valid-after, before both readings",
+		zone:    "Europe/Amsterdam",
+		options: `valid-after="202406011400"`,
+		at:      "202406011159Z",
+	},
+	{
+		name:    "valid-after, between the readings",
+		zone:    "Europe/Amsterdam",
+		options: `valid-after="202406011400"`,
+		at:      "202406011230Z",
+		varies:  true,
+	},
+	{
+		name:    "valid-after, at the later reading",
+		zone:    "Europe/Amsterdam",
+		options: `valid-after="202406011400"`,
+		at:      "202406011300Z",
+	},
 	// Dublin flags its winter time as daylight saving, and platforms
-	// disagree on its standard offset: ssh-keygen reads 14:00 in January
-	// as 14:00Z on macOS and as 13:00Z with glibc. The strict
+	// disagree on its standard offset: ssh-keygen 10.3 reads 14:00 in
+	// January as 14:00Z on macOS and as 13:00Z with glibc. The strict
 	// valid-before is 13:00Z and the strict valid-after 14:00Z.
-	{name: "Dublin valid-before, between the readings", zone: "Europe/Dublin",
-		options: `valid-before="202401011400"`, at: "202401011330Z", platform: true},
-	{name: "Dublin valid-after, at the later reading", zone: "Europe/Dublin",
-		options: `valid-after="202401011400"`, at: "202401011400Z"},
-	{name: "Dublin valid-after, between the readings", zone: "Europe/Dublin",
-		options: `valid-after="202401011400"`, at: "202401011359Z", platform: true},
-	{name: "valid-after, between the readings", zone: "Europe/Amsterdam",
-		options: `valid-after="202406011400"`, at: "202406011230Z"},
+	{
+		name:    "Dublin valid-before, between the readings",
+		zone:    "Europe/Dublin",
+		options: `valid-before="202401011400"`,
+		at:      "202401011330Z",
+		varies:  true,
+	},
+	{
+		name:    "Dublin valid-after, at the later reading",
+		zone:    "Europe/Dublin",
+		options: `valid-after="202401011400"`,
+		at:      "202401011400Z",
+	},
+	{
+		name:    "Dublin valid-after, between the readings",
+		zone:    "Europe/Dublin",
+		options: `valid-after="202401011400"`,
+		at:      "202401011359Z",
+		varies:  true,
+	},
 }
 
 func TestParity_Bounds(t *testing.T) {
@@ -491,12 +549,7 @@ func TestParity_Bounds(t *testing.T) {
 			} else {
 				assert.Contains(t, out, genericFailure)
 			}
-			if c.stricter != "" {
-				assert.True(t, good, "ssh-keygen rejects: %s", out)
-				assert.False(t, definitely, "a stricter case is one Go does not accept for certain")
-				return
-			}
-			if c.platform {
+			if c.varies {
 				// Whichever reading ssh-keygen picks, the Entry is not
 				// definitely valid between them, and possibly valid
 				// wherever ssh-keygen accepts (checked above).

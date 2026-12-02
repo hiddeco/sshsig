@@ -9,6 +9,23 @@ import (
 	"github.com/hiddeco/sshsig"
 )
 
+// The key the examples sign and verify with.
+const (
+	// ecdsaPrivateKey is a ECDSA-P256 private key, generated with:
+	// `ssh-keygen -t ecdsa -b 256 -C "sshsig@example.com"`
+	ecdsaPrivateKey = `-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAaAAAABNlY2RzYS
+1zaGEyLW5pc3RwMjU2AAAACG5pc3RwMjU2AAAAQQQ4hi5YXS//DxdWs4tRrfScyEvCJd2x
+/hqjDzyR+md8D9mf5eGv2dGH3t601XX8qq/VUT86f9gf7T3giGVq3IQtAAAAsPbhCNX24Q
+jVAAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBDiGLlhdL/8PF1az
+i1Gt9JzIS8Il3bH+GqMPPJH6Z3wP2Z/l4a/Z0Yfe3rTVdfyqr9VRPzp/2B/tPeCIZWrchC
+0AAAAgat7A5GYa+yEHE/QWotjwVO3cPxGuyn6ErMUKhIzzetwAAAASc3Noc2lnQGV4YW1w
+bGUuY29tAQIDBAUG
+-----END OPENSSH PRIVATE KEY-----`
+	// ecdsaPublicKey is the public key corresponding to ecdsaPrivateKey.
+	ecdsaPublicKey = `ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBDiGLlhdL/8PF1azi1Gt9JzIS8Il3bH+GqMPPJH6Z3wP2Z/l4a/Z0Yfe3rTVdfyqr9VRPzp/2B/tPeCIZWrchC0= sshsig@example.com`
+)
+
 func ExampleSign() {
 	// Load the private key to sign with.
 	signer, err := ssh.ParsePrivateKey([]byte(ecdsaPrivateKey))
@@ -31,7 +48,7 @@ func ExampleSign() {
 
 func ExampleVerify() {
 	// Load a public key to verify with.
-	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(ed25519PublicKey))
+	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(ecdsaPublicKey))
 	if err != nil {
 		panic(err)
 	}
@@ -64,4 +81,5 @@ BnAL0w==
 	if err := sshsig.Verify(bytes.NewReader(message), sig, pub, sshsig.HashSHA512, "file"); err != nil {
 		panic(err)
 	}
+	// Output:
 }

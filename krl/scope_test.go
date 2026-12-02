@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"math"
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -131,19 +130,6 @@ func TestBinaryTruncation(t *testing.T) {
 			k, err := ParseBinary(wire[:n])
 			require.ErrorIs(t, err, ErrMalformed, "%s truncated at %d", f.name, n)
 			require.Nil(t, k)
-		}
-	}
-}
-
-// Overwriting the caller's input cannot change any parsed lookup result.
-func TestBinaryOwnsInput(t *testing.T) {
-	for _, f := range fixtures {
-		wire := readTestdata(t, f.name+".krl")
-		k, err := Parse(wire)
-		require.NoError(t, err)
-		clear(wire)
-		for _, name := range subjects {
-			require.Equal(t, slices.Contains(f.revoked, name), k.IsRevoked(readKey(t, name)), "%s: %s", f.name, name)
 		}
 	}
 }

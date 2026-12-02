@@ -37,7 +37,8 @@ import (
 //
 // Git passes the committer time to ssh-keygen as wall-clock time in
 // local, without a UTC offset, and ssh-keygen reads it with one offset of
-// its own, the zone's standard one. Which offset that is differs between
+// its own: OpenSSH 10.5 and earlier take the zone's standard one, 10.6
+// the one in force. Which offset that is differs between versions,
 // platforms and zones, so it may be any offset local has, and it may lie
 // either side of the commit's, by other than an hour: some zones mark
 // their winter time as daylight saving, and some shift by 30 minutes. So
@@ -85,7 +86,8 @@ func gitTimes(t time.Time, local *time.Location) []time.Time {
 			continue
 		}
 		seen[off] = true
-		at := time.Date(year, wall.Month(), wall.Day(), wall.Hour(), wall.Minute(), wall.Second(), 0, time.FixedZone("", off))
+		at := time.Date(year, wall.Month(), wall.Day(),
+			wall.Hour(), wall.Minute(), wall.Second(), 0, time.FixedZone("", off))
 		if !at.Equal(t) {
 			times = append(times, at)
 		}

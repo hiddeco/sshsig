@@ -73,7 +73,9 @@ func newKeygen(t *testing.T, w *allowedWorld, c *verifyAllowedCase) *keygen {
 // verify reports whether "ssh-keygen -Y verify -I principal" accepts the
 // signature, with the -O verify-time option at.
 func (k *keygen) verify(principal, at string) bool {
-	args := append([]string{"-Y", "verify", "-n", "git", "-f", k.allowed, "-I", principal, "-s", k.sig, at}, k.revoked...)
+	args := append([]string{
+		"-Y", "verify", "-n", "git", "-f", k.allowed, "-I", principal, "-s", k.sig, at,
+	}, k.revoked...)
 	_, _, code := k.r.Run(k.c.msg(), args...)
 	return code == 0
 }
@@ -105,13 +107,15 @@ func (k *keygen) git() string {
 
 // checkParity compares the outcome class got of c with want, that of
 // ssh-keygen or Git. A stricter case is one where got is bad and want
-// is not.
+// is not, or, if it varies, may not be.
 func checkParity(t *testing.T, c *verifyAllowedCase, got, want string) {
 	t.Helper()
 	t.Logf("sshsig: %s; ssh-keygen: %s", got, want)
 	if c.stricter != "" {
 		assert.Equal(t, classBad, got, "stricter (%s): sshsig refuses", c.stricter)
-		assert.NotEqual(t, classBad, want, "stricter (%s): ssh-keygen accepts", c.stricter)
+		if !c.varies {
+			assert.NotEqual(t, classBad, want, "stricter (%s): ssh-keygen accepts", c.stricter)
+		}
 		return
 	}
 	require.Equal(t, want, got)

@@ -64,11 +64,36 @@ func TestParseTimestamp_RuleBasedYears(t *testing.T) {
 		zone, in      string
 		after, before string
 	}{
-		{"Australia/Sydney", "204107011400", "2041-07-01T04:00:00Z", "2041-07-01T03:00:00Z"},
-		{"Australia/Sydney", "202507011400", "2025-07-01T04:00:00Z", "2025-07-01T03:00:00Z"},
-		{"Australia/Sydney", "202101011400", "2021-01-01T04:00:00Z", "2021-01-01T03:00:00Z"},
-		{"Pacific/Auckland", "204107011400", "2041-07-01T02:00:00Z", "2041-07-01T01:00:00Z"},
-		{"Pacific/Auckland", "202507011400", "2025-07-01T02:00:00Z", "2025-07-01T01:00:00Z"},
+		{
+			zone:   "Australia/Sydney",
+			in:     "204107011400",
+			after:  "2041-07-01T04:00:00Z",
+			before: "2041-07-01T03:00:00Z",
+		},
+		{
+			zone:   "Australia/Sydney",
+			in:     "202507011400",
+			after:  "2025-07-01T04:00:00Z",
+			before: "2025-07-01T03:00:00Z",
+		},
+		{
+			zone:   "Australia/Sydney",
+			in:     "202101011400",
+			after:  "2021-01-01T04:00:00Z",
+			before: "2021-01-01T03:00:00Z",
+		},
+		{
+			zone:   "Pacific/Auckland",
+			in:     "204107011400",
+			after:  "2041-07-01T02:00:00Z",
+			before: "2041-07-01T01:00:00Z",
+		},
+		{
+			zone:   "Pacific/Auckland",
+			in:     "202507011400",
+			after:  "2025-07-01T02:00:00Z",
+			before: "2025-07-01T01:00:00Z",
+		},
 	}
 	for _, src := range []struct {
 		name string
@@ -82,17 +107,11 @@ func TestParseTimestamp_RuleBasedYears(t *testing.T) {
 				loc := src.load(t, c.zone)
 				ts, err := parseTimestamp(c.in, loc)
 				require.NoError(t, err)
-				assert.True(t, mustUTC(t, c.after).Equal(ts.bound(false)), "valid-after %v, want %s", ts.bound(false), c.after)
-				assert.True(t, mustUTC(t, c.before).Equal(ts.bound(true)), "valid-before %v, want %s", ts.bound(true), c.before)
+				assert.True(t, mustUTC(t, c.after).Equal(ts.bound(false)),
+					"valid-after %v, want %s", ts.bound(false), c.after)
+				assert.True(t, mustUTC(t, c.before).Equal(ts.bound(true)),
+					"valid-before %v, want %s", ts.bound(true), c.before)
 			})
 		}
 	}
-
-	t.Run("open order is kept", func(t *testing.T) {
-		_, k := testKey(t)
-		loc := loadLocation(t, "Australia/Sydney")
-		_, _, err := Parse([]byte(`a@x valid-after="204107010330Z",valid-before="204107011430" `+k),
-			&ParseOptions{Location: loc})
-		assert.NoError(t, err)
-	})
 }

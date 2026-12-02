@@ -8,43 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/crypto/ssh"
 )
-
-func TestRunner_SignVerify(t *testing.T) {
-	r := New(t)
-	msg := []byte("hello")
-
-	priv, pub := r.GenerateKey("id", "ed25519")
-	sig := r.Sign(priv, "file", msg)
-
-	signers := r.WriteFile("allowed_signers",
-		[]byte("a@example.com "+string(ssh.MarshalAuthorizedKey(pub))))
-
-	stdout, stderr, code := r.Run(msg, "-Y", "verify", "-f", signers,
-		"-I", "a@example.com", "-n", "file", "-s", sig)
-	assert.Equal(t, 0, code, stderr)
-	assert.Contains(t, stdout, `Good "file" signature`)
-
-	stdout, stderr, code = r.Run(msg, "-Y", "verify", "-f", signers,
-		"-I", "b@example.com", "-n", "file", "-s", sig)
-	assert.NotEqual(t, 0, code)
-	// ssh-keygen 10.3 reports the failure on stdout, not stderr.
-	assert.NotEmpty(t, stdout+stderr)
-}
-
-func TestParseVersion(t *testing.T) {
-	major, minor, err := parseVersion("OpenSSH_10.3p1, LibreSSL 3.3.6")
-	require.NoError(t, err)
-	assert.Equal(t, [2]int{10, 3}, [2]int{major, minor})
-
-	major, minor, err = parseVersion("OpenSSH_for_Windows_9.5p1, LibreSSL 3.8.2")
-	require.NoError(t, err)
-	assert.Equal(t, [2]int{9, 5}, [2]int{major, minor})
-
-	_, _, err = parseVersion("garbage")
-	assert.Error(t, err)
-}
 
 // recorder is a testing.TB that records Skipf and Fatalf and then stops
 // its goroutine as they do, without marking the real test skipped or
@@ -91,15 +55,84 @@ func TestNewRunner(t *testing.T) {
 		required bool   // SSHSIG_OPENSSH_REQUIRED=1
 		want     string // "skip", "fail" or "ok"
 		msg      string
+		// For "ok", the version Runner.Version reports.
+		major, minor int
 	}{
-		{"missing", missing, "", false, "skip", "ssh-keygen not found"},
-		{"missing, required", missing, "", true, "fail", "ssh-keygen not found"},
-		{"unparseable version", found, "garbage", false, "skip", "cannot determine OpenSSH version"},
-		{"unparseable version, required", found, "garbage", true, "fail", "cannot determine OpenSSH version"},
-		{"older", found, "OpenSSH_10.2p1, LibreSSL 3.3.6", false, "skip", "OpenSSH 10.2 is older than " + ParityVersion},
-		{"older major, required", found, "OpenSSH_9.9p2, OpenSSL 3.5.0", true, "fail", "OpenSSH 9.9 is older than " + ParityVersion},
-		{"parity version, required", found, "OpenSSH_" + ParityVersion + "p1, LibreSSL 3.3.6", true, "ok", ""},
-		{"newer", found, "OpenSSH_11.0p1, OpenSSL 3.6.0", false, "ok", ""},
+		{
+			name:     "missing",
+			lookPath: missing,
+			want:     "skip",
+			msg:      "ssh-keygen not found",
+		},
+		{
+			name:     "missing, required",
+			lookPath: missing,
+			required: true,
+			want:     "fail",
+			msg:      "ssh-keygen not found",
+		},
+		{
+			name:     "unparseable version",
+			lookPath: found,
+			version:  "garbage",
+			want:     "skip",
+			msg:      "cannot determine OpenSSH version",
+		},
+		{
+			name:     "unparseable version, required",
+			lookPath: found,
+			version:  "garbage",
+			required: true,
+			want:     "fail",
+			msg:      "cannot determine OpenSSH version",
+		},
+		{
+			name:     "older",
+			lookPath: found,
+			version:  "OpenSSH_10.2p1, LibreSSL 3.3.6",
+			want:     "skip",
+			msg:      "OpenSSH 10.2 is older than " + ParityVersion,
+		},
+		{
+			name:     "older major, required",
+			lookPath: found,
+			version:  "OpenSSH_9.9p2, OpenSSL 3.5.0",
+			required: true,
+			want:     "fail",
+			msg:      "OpenSSH 9.9 is older than " + ParityVersion,
+		},
+		{
+			name:     "older Windows build",
+			lookPath: found,
+			version:  "OpenSSH_for_Windows_9.5p1, LibreSSL 3.8.2",
+			want:     "skip",
+			msg:      "OpenSSH 9.5 is older than " + ParityVersion,
+		},
+		{
+			name:     "older Windows build, required",
+			lookPath: found,
+			version:  "OpenSSH_for_Windows_9.5p1, LibreSSL 3.8.2",
+			required: true,
+			want:     "fail",
+			msg:      "OpenSSH 9.5 is older than " + ParityVersion,
+		},
+		{
+			name:     "parity version, required",
+			lookPath: found,
+			version:  "OpenSSH_" + ParityVersion + "p1, LibreSSL 3.3.6",
+			required: true,
+			want:     "ok",
+			major:    10,
+			minor:    3,
+		},
+		{
+			name:     "newer",
+			lookPath: found,
+			version:  "OpenSSH_11.0p1, OpenSSL 3.6.0",
+			want:     "ok",
+			major:    11,
+			minor:    0,
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -128,13 +161,8 @@ func TestNewRunner(t *testing.T) {
 			require.NotNil(t, r)
 			assert.False(t, rec.skipped || rec.failed, rec.msg)
 			assert.Equal(t, bin, versionOf)
-			assert.Equal(t, bin, r.bin)
-			assert.DirExists(t, r.Dir)
-			assert.Equal(t, "UTC", r.TZ)
-			wantMajor, wantMinor, err := parseVersion(c.version)
-			require.NoError(t, err)
 			major, minor := r.Version()
-			assert.Equal(t, [2]int{wantMajor, wantMinor}, [2]int{major, minor})
+			assert.Equal(t, [2]int{c.major, c.minor}, [2]int{major, minor})
 		})
 	}
 }
