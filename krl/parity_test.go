@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/hiddeco/sshsig/internal/composite"
 	"github.com/hiddeco/sshsig/internal/sshkeygen"
 )
 
@@ -869,6 +870,96 @@ func TestParity_Revocation(t *testing.T) {
 				if sshRejects {
 					assert.Contains(t, out, reason, s)
 				}
+			}
+		})
+	}
+}
+
+// TestParity_HybridMLDSA checks IsRevoked against “ssh-keygen -Q” for
+// KRLs with hybrid ML-DSA-44 and Ed25519 keys: one listing a key, and one
+// revoking a serial from a hybrid CA. It needs OpenSSH 10.6, which
+// enabled the key type, and Go 1.27. TestHybridMLDSA checks key lists,
+// which “ssh-keygen -Q” does not read, and the refusal where hybrid keys
+// are not supported.
+func TestParity_HybridMLDSA(t *testing.T) {
+	r := sshkeygen.New(t)
+	r.SkipBefore(10, 6)
+	if !composite.Supported() {
+		t.Skip("hybrid ML-DSA keys are not supported")
+	}
+	revoked, _ := r.GenerateKey("revoked", "mldsa44-ed25519")
+	other, _ := r.GenerateKey("other", "mldsa44-ed25519")
+	hybridCA, _ := r.GenerateKey("hybrid-ca", "mldsa44-ed25519")
+	// certify returns the path of a certificate from hybridCA with
+	// serial for a new Ed25519 key. x/crypto does not parse it, so
+	// Runner.SignCert cannot be used.
+	certify := func(serial string) string {
+		priv, _ := r.GenerateKey("serial-"+serial, "ed25519")
+		_, stderr, code := r.Run(nil, "-q", "-s", hybridCA, "-I", "id", "-z", serial, priv+".pub")
+		require.Equal(t, 0, code, stderr)
+		return priv + "-cert.pub"
+	}
+	// readKey reads the key or certificate at path as IsRevoked takes it.
+	readKey := func(path string) ssh.PublicKey {
+		b, err := os.ReadFile(path)
+		require.NoError(t, err)
+		fields := strings.Fields(string(b))
+		require.GreaterOrEqual(t, len(fields), 2, path)
+		blob, err := keyListBase64.DecodeString(fields[1])
+		require.NoError(t, err)
+		return rawKey{fields[0], blob}
+	}
+	serial7, serial8 := certify("7"), certify("8")
+	revokedLine, err := os.ReadFile(revoked + ".pub")
+	require.NoError(t, err)
+
+	tests := []struct {
+		name string
+		// file is the path of the revocation file.
+		file string
+		// revoked are the subjects both revoke, and notRevoked those both
+		// do not.
+		revoked, notRevoked []string
+		// stricter are the subjects IsRevoked revokes and ssh-keygen does
+		// not.
+		stricter []string
+	}{
+		{
+			name:       "KRL listing the key",
+			file:       r.GenerateKRL("keys", []string{"key: " + strings.TrimSpace(string(revokedLine))}, ""),
+			revoked:    []string{revoked + ".pub"},
+			notRevoked: []string{other + ".pub"},
+		},
+		{
+			// x/crypto does not parse a certificate from a hybrid CA, and
+			// IsRevoked fails closed.
+			name:     "KRL revoking a serial from a hybrid CA",
+			file:     r.GenerateKRL("serials", []string{"serial: 7"}, hybridCA+".pub"),
+			revoked:  []string{serial7},
+			stricter: []string{serial8},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b, err := os.ReadFile(tt.file)
+			require.NoError(t, err)
+			k, err := Parse(b)
+			require.NoError(t, err)
+			check := func(subject string, keygenRevoked, goRevoked bool) {
+				t.Helper()
+				out, stderr, code := r.Run(nil, "-Q", "-f", tt.file, subject)
+				require.Contains(t, []int{0, 1}, code, out+stderr)
+				assert.Equal(t, keygenRevoked, code == 1, "ssh-keygen -Q %s: %s", filepath.Base(subject), out+stderr)
+				assert.Equal(t, goRevoked, k.IsRevoked(readKey(subject)), "IsRevoked(%s)", filepath.Base(subject))
+			}
+			for _, s := range tt.revoked {
+				check(s, true, true)
+			}
+			for _, s := range tt.notRevoked {
+				check(s, false, false)
+			}
+			for _, s := range tt.stricter {
+				check(s, false, true)
 			}
 		})
 	}

@@ -1,7 +1,7 @@
 name: Build OpenSSH
 description: >-
-  Build ssh and ssh-keygen of a portable OpenSSH release with OpenSSL on
-  an Ubuntu runner, and put them first on PATH.
+  Build ssh, ssh-keygen, ssh-agent and ssh-add of a portable OpenSSH
+  release with OpenSSL on an Ubuntu runner, and put them first on PATH.
 
 inputs:
   version:
@@ -22,7 +22,9 @@ runs:
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
-      run: echo "key=openssh-$VERSION-$ImageOS-$RUNNER_ARCH" >> "$GITHUB_OUTPUT"
+      # The suffix names the binaries the build holds, so a cached build
+      # with fewer is not restored.
+      run: echo "key=openssh-$VERSION-$ImageOS-$RUNNER_ARCH-agent" >> "$GITHUB_OUTPUT"
 
     - name: Restore OpenSSH build
       id: cache
@@ -51,9 +53,9 @@ runs:
           test "$checksum" = "$SHA256"
         fi
         tar -xzf "$archive"
-        (cd "$source_dir" && ./configure && make -j"$(nproc)" ssh ssh-keygen)
+        (cd "$source_dir" && ./configure && make -j"$(nproc)" ssh ssh-keygen ssh-agent ssh-add)
         mkdir -p openssh/bin
-        cp "$source_dir/ssh" "$source_dir/ssh-keygen" openssh/bin/
+        cp "$source_dir/ssh" "$source_dir/ssh-keygen" "$source_dir/ssh-agent" "$source_dir/ssh-add" openssh/bin/
 
     - name: Add OpenSSH to PATH
       shell: bash
