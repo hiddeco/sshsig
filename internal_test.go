@@ -533,10 +533,20 @@ func Test_checkSignature_trailingData(t *testing.T) {
 		{"sk-ecdsa-p256 certificate with flags and counter", skECCert, sig(skECCert, skFields), nil},
 		{"sk-ed25519 without flags and counter", skEd, sig(skEd, nil), ErrMalformedSignature},
 		{"sk-ed25519 with trailing data", skEd, sig(skEd, append(skFields, 0xff)), ErrMalformedSignature},
-		{"sk-ecdsa-p256 certificate with trailing data", skECCert, sig(skECCert, append(skFields, 0xff)), ErrMalformedSignature},
+		{
+			name: "sk-ecdsa-p256 certificate with trailing data",
+			pub:  skECCert,
+			sig:  sig(skECCert, append(skFields, 0xff)),
+			err:  ErrMalformedSignature,
+		},
 		// A webauthn signature carries more data after the signature, but is
 		// not supported by golang.org/x/crypto/ssh.
-		{"sk-ecdsa-p256 webauthn", skEC, &ssh.Signature{Format: "webauthn-sk-ecdsa-sha2-nistp256@openssh.com", Rest: append(skFields, 0xff)}, ErrUnsupportedSignatureFormat},
+		{
+			name: "sk-ecdsa-p256 webauthn",
+			pub:  skEC,
+			sig:  &ssh.Signature{Format: "webauthn-sk-ecdsa-sha2-nistp256@openssh.com", Rest: append(skFields, 0xff)},
+			err:  ErrUnsupportedSignatureFormat,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

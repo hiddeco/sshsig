@@ -24,7 +24,8 @@ func TestVerify(t *testing.T) {
 	message := []byte("message")
 	valid, err := sshsig.Sign(bytes.NewReader(message), signer, sshsig.HashSHA512, "file")
 	require.NoError(t, err)
-	require.NoError(t, sshsig.Verify(bytes.NewReader(message), valid, signer.PublicKey(), sshsig.HashSHA512, "file"))
+	err = sshsig.Verify(bytes.NewReader(message), valid, signer.PublicKey(), sshsig.HashSHA512, "file")
+	require.NoError(t, err, "the unchanged signature verifies")
 
 	// args are the arguments of Verify, other than the namespace.
 	type args struct {
@@ -39,21 +40,53 @@ func TestVerify(t *testing.T) {
 		mutate func(t *testing.T, a *args)
 		err    error
 	}{
-		{"nil signature", func(_ *testing.T, a *args) { a.sig = nil }, sshsig.ErrMalformedSignature},
-		{"nil signature public key", func(_ *testing.T, a *args) { a.sig.PublicKey = nil }, sshsig.ErrMalformedSignature},
-		{"nil signature data", func(_ *testing.T, a *args) { a.sig.Signature = nil }, sshsig.ErrMalformedSignature},
-		{"nil public key", func(_ *testing.T, a *args) { a.pub = nil }, sshsig.ErrPublicKeyMismatch},
-		{"unsupported version", func(_ *testing.T, a *args) { a.sig.Version = 2 }, sshsig.ErrUnsupportedSignatureVersion},
-		{"unsupported hash algorithm", func(_ *testing.T, a *args) { a.h = "unsupported" }, sshsig.ErrUnsupportedHashAlgorithm},
-		{"message read error", func(_ *testing.T, a *args) { a.m = iotest.ErrReader(errRead) }, errRead},
-		// The hash_algorithm field of the blob is rewritten, leaving the
-		// signature over the SHA-512 hash in place.
-		{"rewritten hash algorithm", func(t *testing.T, a *args) {
-			a.sig.HashAlgorithm = sshsig.HashSHA256
-			var err error
-			a.sig, err = sshsig.ParseSignature(a.sig.Marshal())
-			require.NoError(t, err)
-		}, sshsig.ErrHashAlgorithmMismatch},
+		{
+			name:   "nil signature",
+			mutate: func(_ *testing.T, a *args) { a.sig = nil },
+			err:    sshsig.ErrMalformedSignature,
+		},
+		{
+			name:   "nil signature public key",
+			mutate: func(_ *testing.T, a *args) { a.sig.PublicKey = nil },
+			err:    sshsig.ErrMalformedSignature,
+		},
+		{
+			name:   "nil signature data",
+			mutate: func(_ *testing.T, a *args) { a.sig.Signature = nil },
+			err:    sshsig.ErrMalformedSignature,
+		},
+		{
+			name:   "nil public key",
+			mutate: func(_ *testing.T, a *args) { a.pub = nil },
+			err:    sshsig.ErrPublicKeyMismatch,
+		},
+		{
+			name:   "unsupported version",
+			mutate: func(_ *testing.T, a *args) { a.sig.Version = 2 },
+			err:    sshsig.ErrUnsupportedSignatureVersion,
+		},
+		{
+			name:   "unsupported hash algorithm",
+			mutate: func(_ *testing.T, a *args) { a.h = "unsupported" },
+			err:    sshsig.ErrUnsupportedHashAlgorithm,
+		},
+		{
+			name:   "message read error",
+			mutate: func(_ *testing.T, a *args) { a.m = iotest.ErrReader(errRead) },
+			err:    errRead,
+		},
+		{
+			// The hash_algorithm field of the blob is rewritten, leaving
+			// the signature over the SHA-512 hash in place.
+			name: "rewritten hash algorithm",
+			mutate: func(t *testing.T, a *args) {
+				a.sig.HashAlgorithm = sshsig.HashSHA256
+				var err error
+				a.sig, err = sshsig.ParseSignature(a.sig.Marshal())
+				require.NoError(t, err)
+			},
+			err: sshsig.ErrHashAlgorithmMismatch,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

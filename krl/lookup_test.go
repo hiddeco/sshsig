@@ -37,11 +37,15 @@ func TestIsRevoked_FailsClosed(t *testing.T) {
 		key     ssh.PublicKey
 		revoked bool
 	}{
-		{"unparseable wrapped key", &agent.Key{Format: ssh.KeyAlgoED25519, Blob: []byte("invalid")}, true},
-		{"empty certificate", &ssh.Certificate{}, true},
-		{"key ID with embedded NUL", withID("a\x00b"), true},
-		{"key ID with two trailing NULs", withID("a\x00\x00"), true},
-		{"terminated key ID", withID("a\x00"), false},
+		{
+			name:    "unparseable wrapped key",
+			key:     &agent.Key{Format: ssh.KeyAlgoED25519, Blob: []byte("invalid")},
+			revoked: true,
+		},
+		{name: "empty certificate", key: &ssh.Certificate{}, revoked: true},
+		{name: "key ID with embedded NUL", key: withID("a\x00b"), revoked: true},
+		{name: "key ID with two trailing NULs", key: withID("a\x00\x00"), revoked: true},
+		{name: "terminated key ID", key: withID("a\x00"), revoked: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var k KRL
@@ -76,7 +80,8 @@ func TestIsRevoked_WrappedRSA(t *testing.T) {
 		blob []byte
 		want bool
 	}{
-		{"canonical entry", canonical, true}, {"padded entry", padded, false},
+		{"canonical entry", canonical, true},
+		{"padded entry", padded, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wire := cat(hdr, sec(0x02, str(tc.blob)))
@@ -85,7 +90,9 @@ func TestIsRevoked_WrappedRSA(t *testing.T) {
 			require.Equal(t, tc.want, k.IsRevoked(query))
 			t.Run("ssh-keygen", func(t *testing.T) {
 				r := sshkeygen.New(t)
-				_, stderr, code := r.Run(nil, "-Q", "-f", r.WriteFile("list.krl", wire), r.WriteFile("query.pub", ssh.MarshalAuthorizedKey(query)))
+				_, stderr, code := r.Run(nil, "-Q",
+					"-f", r.WriteFile("list.krl", wire),
+					r.WriteFile("query.pub", ssh.MarshalAuthorizedKey(query)))
 				want := 0
 				if tc.want {
 					want = 1

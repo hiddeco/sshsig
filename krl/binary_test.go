@@ -28,7 +28,9 @@ var updateFixtures = flag.Bool("update-fixtures", false, "regenerate krl/testdat
 // "alice-cert"), other-cert.pub by ca (serial 2000000, key ID "bob") and
 // user2-cert.pub by ca2 (serial 5, key ID "alice-cert") and user3-cert.pub
 // by the RSA CA ca-rsa (serial 5, key ID "carol").
-var subjects = []string{"user.pub", "user-cert.pub", "other.pub", "other-cert.pub", "user2-cert.pub", "user3-cert.pub"}
+var subjects = []string{
+	"user.pub", "user-cert.pub", "other.pub", "other-cert.pub", "user2-cert.pub", "user3-cert.pub",
+}
 
 // fixtures are KRLs written by ssh-keygen -k, one per revocation kind.
 var fixtures = []struct {
@@ -39,24 +41,78 @@ var fixtures = []struct {
 	subsection byte // 0 when the section has no subsections
 	revoked    []string
 }{
-	{"key", func(k fixtureKeys) []string { return []string{"key: " + k.user} }, false, 0x02, 0,
-		[]string{"user.pub", "user-cert.pub"}},
-	{"sha1", func(k fixtureKeys) []string { return []string{"sha1: " + k.user} }, false, 0x03, 0,
-		[]string{"user.pub", "user-cert.pub"}},
-	{"sha256", func(k fixtureKeys) []string { return []string{"sha256: " + k.user} }, false, 0x05, 0,
-		[]string{"user.pub", "user-cert.pub"}},
-	{"hash", func(k fixtureKeys) []string { return []string{"hash: " + k.userFP} }, false, 0x05, 0,
-		[]string{"user.pub", "user-cert.pub"}},
-	{"ca-key", func(k fixtureKeys) []string { return []string{"key: " + k.ca} }, false, 0x02, 0,
-		[]string{"user-cert.pub", "other-cert.pub"}},
-	{"serial-list", func(fixtureKeys) []string { return []string{"serial: 5"} }, true, 0x01, 0x20,
-		[]string{"user-cert.pub"}},
-	{"serial-range", func(fixtureKeys) []string { return []string{"serial: 1-1000000"} }, true, 0x01, 0x21,
-		[]string{"user-cert.pub"}},
-	{"serial-bitmap", func(fixtureKeys) []string { return []string{"serial: 3-7"} }, true, 0x01, 0x22,
-		[]string{"user-cert.pub"}},
-	{"key-id", func(fixtureKeys) []string { return []string{"id: alice-cert"} }, true, 0x01, 0x23,
-		[]string{"user-cert.pub"}},
+	{
+		name:       "key",
+		spec:       func(k fixtureKeys) []string { return []string{"key: " + k.user} },
+		useCA:      false,
+		section:    0x02,
+		subsection: 0,
+		revoked:    []string{"user.pub", "user-cert.pub"},
+	},
+	{
+		name:       "sha1",
+		spec:       func(k fixtureKeys) []string { return []string{"sha1: " + k.user} },
+		useCA:      false,
+		section:    0x03,
+		subsection: 0,
+		revoked:    []string{"user.pub", "user-cert.pub"},
+	},
+	{
+		name:       "sha256",
+		spec:       func(k fixtureKeys) []string { return []string{"sha256: " + k.user} },
+		useCA:      false,
+		section:    0x05,
+		subsection: 0,
+		revoked:    []string{"user.pub", "user-cert.pub"},
+	},
+	{
+		name:       "hash",
+		spec:       func(k fixtureKeys) []string { return []string{"hash: " + k.userFP} },
+		useCA:      false,
+		section:    0x05,
+		subsection: 0,
+		revoked:    []string{"user.pub", "user-cert.pub"},
+	},
+	{
+		name:       "ca-key",
+		spec:       func(k fixtureKeys) []string { return []string{"key: " + k.ca} },
+		useCA:      false,
+		section:    0x02,
+		subsection: 0,
+		revoked:    []string{"user-cert.pub", "other-cert.pub"},
+	},
+	{
+		name:       "serial-list",
+		spec:       func(fixtureKeys) []string { return []string{"serial: 5"} },
+		useCA:      true,
+		section:    0x01,
+		subsection: 0x20,
+		revoked:    []string{"user-cert.pub"},
+	},
+	{
+		name:       "serial-range",
+		spec:       func(fixtureKeys) []string { return []string{"serial: 1-1000000"} },
+		useCA:      true,
+		section:    0x01,
+		subsection: 0x21,
+		revoked:    []string{"user-cert.pub"},
+	},
+	{
+		name:       "serial-bitmap",
+		spec:       func(fixtureKeys) []string { return []string{"serial: 3-7"} },
+		useCA:      true,
+		section:    0x01,
+		subsection: 0x22,
+		revoked:    []string{"user-cert.pub"},
+	},
+	{
+		name:       "key-id",
+		spec:       func(fixtureKeys) []string { return []string{"id: alice-cert"} },
+		useCA:      true,
+		section:    0x01,
+		subsection: 0x23,
+		revoked:    []string{"user-cert.pub"},
+	},
 }
 
 type fixtureKeys struct{ user, userFP, ca string }
@@ -104,7 +160,10 @@ func TestGenerateFixtures(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join("testdata", dst), b, 0o644))
 	}
 	require.NoError(t, os.MkdirAll("testdata", 0o755))
-	for _, name := range []string{"ca.pub", "ca2.pub", "user.pub", "user-cert.pub", "other.pub", "other-cert.pub", "user2-cert.pub", "ca-rsa.pub", "user3-cert.pub"} {
+	for _, name := range []string{
+		"ca.pub", "ca2.pub", "user.pub", "user-cert.pub", "other.pub", "other-cert.pub",
+		"user2-cert.pub", "ca-rsa.pub", "user3-cert.pub",
+	} {
 		copyFile(filepath.Join(r.Dir, name), name)
 	}
 	for _, f := range fixtures {
@@ -285,7 +344,8 @@ func handBuilt(t testing.TB) []handBuiltCase {
 	certSHA1, certSHA256 := sha1.Sum(userCert), sha256.Sum256(userCert)
 	// The RSA CA key with e encoded as a non-minimal mpint (00 01 00 01).
 	caRSA := readKey(t, "ca-rsa.pub").(ssh.CryptoPublicKey).CryptoPublicKey().(*rsa.PublicKey)
-	caRSANonCanonical := cat(str([]byte("ssh-rsa")), str(cat([]byte{0}, big.NewInt(int64(caRSA.E)).Bytes())), mpint(caRSA.N))
+	caRSANonCanonical := cat(str([]byte("ssh-rsa")),
+		str(cat([]byte{0}, big.NewInt(int64(caRSA.E)).Bytes())), mpint(caRSA.N))
 	serial5 := sec(0x20, u64(5))
 	// Certificates of user.pub with serial 5 from security-key CAs, which
 	// ssh-keygen cannot create without hardware.
@@ -300,127 +360,492 @@ func handBuilt(t testing.TB) []handBuiltCase {
 	return []handBuiltCase{
 		// Malformed.
 		{name: "comment with embedded NUL", krl: header(1, 0, "", "a\x00b"), wantErr: ErrMalformed},
-		{name: "key ID with embedded NUL", krl: cat(hdr, certSec(ca, sec(0x23, str([]byte("alice\x00-cert"))))), wantErr: ErrMalformed},
-		{name: "key ID with two trailing NULs", krl: cat(hdr, certSec(ca, sec(0x23, str([]byte("alice-cert\x00\x00"))))), wantErr: ErrMalformed},
-		{name: "extension name with embedded NUL", krl: cat(hdr, sec(0xff, ext("a\x00b", 0, ""))), wantErr: ErrMalformed},
-		{name: "certificate extension name with embedded NUL", krl: cat(hdr, certSec(ca, sec(0x39, ext("a\x00b", 1, "")))), wantErr: ErrMalformed},
-		{name: "bitmap 2049 byte magnitude", krl: bitmap(bytes.Repeat([]byte{1}, 2049)), wantErr: ErrMalformed},
-		{name: "bitmap 2050 byte padded wire value", krl: bitmap(cat(make([]byte, 2049), []byte{1})), wantErr: ErrMalformed},
+		{
+			name:    "key ID with embedded NUL",
+			krl:     cat(hdr, certSec(ca, sec(0x23, str([]byte("alice\x00-cert"))))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "key ID with two trailing NULs",
+			krl:     cat(hdr, certSec(ca, sec(0x23, str([]byte("alice-cert\x00\x00"))))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "extension name with embedded NUL",
+			krl:     cat(hdr, sec(0xff, ext("a\x00b", 0, ""))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "certificate extension name with embedded NUL",
+			krl:     cat(hdr, certSec(ca, sec(0x39, ext("a\x00b", 1, "")))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "bitmap 2049 byte magnitude",
+			krl:     bitmap(bytes.Repeat([]byte{1}, 2049)),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "bitmap 2050 byte padded wire value",
+			krl:     bitmap(cat(make([]byte, 2049), []byte{1})),
+			wantErr: ErrMalformed,
+		},
 		{name: "bitmap 2050 zero bytes", krl: bitmap(make([]byte, 2050)), wantErr: ErrMalformed},
 		{name: "bad magic", krl: append([]byte("SSHKRL\n\x01"), hdr[8:]...), wantErr: ErrMalformed},
 		{name: "truncated header", krl: hdr[:20], wantErr: ErrMalformed},
-		{name: "last 3 bytes cut", krl: cat(hdr, certSec(ca, serial5))[:len(hdr)+len(certSec(ca, serial5))-3], wantErr: ErrMalformed},
-		{name: "trailing zero byte", krl: cat(hdr, certSec(ca, serial5), []byte{0}), wantErr: ErrMalformed},
+		{
+			name:    "last 3 bytes cut",
+			krl:     cat(hdr, certSec(ca, serial5))[:len(hdr)+len(certSec(ca, serial5))-3],
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "trailing zero byte",
+			krl:     cat(hdr, certSec(ca, serial5), []byte{0}),
+			wantErr: ErrMalformed,
+		},
 		{name: "section type only", krl: cat(hdr, []byte{0x02}), wantErr: ErrMalformed},
-		{name: "reserved length 0xFFFFFFFF", krl: cat(hdr[:36], u32(0xFFFFFFFF), make([]byte, 8)), wantErr: ErrMalformed},
-		{name: "section length past end", krl: cat(hdr, []byte{0x02}, u32(100), str(user)), wantErr: ErrMalformed},
-		{name: "explicit key trailing bytes", krl: cat(hdr, sec(0x02, str(user), []byte{0, 0})), wantErr: ErrMalformed},
-		{name: "sha1 hash of 21 bytes", krl: cat(hdr, sec(0x03, str(make([]byte, 21)))), wantErr: ErrMalformed},
-		{name: "sha256 hash of 33 bytes", krl: cat(hdr, sec(0x05, str(make([]byte, 33)))), wantErr: ErrMalformed},
-		{name: "sha1 hash of 19 bytes", krl: cat(hdr, sec(0x03, str(make([]byte, 19)))), wantErr: ErrMalformed},
-		{name: "sha256 hash of 31 bytes", krl: cat(hdr, sec(0x05, str(make([]byte, 31)))), wantErr: ErrMalformed},
-		{name: "extension without contents", krl: cat(hdr, sec(0xff, str([]byte("x@example.org")), []byte{0})), wantErr: ErrMalformed},
-		{name: "extension trailing data", krl: cat(hdr, sec(0xff, ext("x@example.org", 0, ""), []byte("z"))), wantErr: ErrMalformed},
-		{name: "certificate section without reserved", krl: cat(hdr, sec(0x01, str(ca))), wantErr: ErrMalformed},
-		{name: "subsection truncated", krl: cat(hdr, certSec(ca, serial5, []byte{0x20, 0})), wantErr: ErrMalformed},
-		{name: "CA key garbage", krl: cat(hdr, certSec([]byte("abc"), serial5)), wantErr: ErrMalformed},
-		{name: "CA key trailing byte", krl: cat(hdr, certSec(cat(ca, []byte{0}), serial5)), wantErr: ErrMalformed},
-		{name: "CA key RSA negative modulus", krl: cat(hdr, certSec(negativeRSABlob, serial5)), wantErr: ErrMalformed},
-		{name: "CA key RSA negative one modulus", krl: cat(hdr, certSec(rsaModulusBlob([]byte{0xff}), serial5)), wantErr: ErrMalformed},
-		{name: "CA key short ed25519", krl: cat(hdr, certSec(cat(str([]byte("ssh-ed25519")), str(make([]byte, 31))), serial5)), wantErr: ErrMalformed},
-		{name: "serial list holding 0", krl: cat(hdr, certSec(ca, sec(0x20, u64(5), u64(0)))), wantErr: ErrMalformed},
-		{name: "serial list of 12 bytes", krl: cat(hdr, certSec(ca, sec(0x20, u64(5), u32(0)))), wantErr: ErrMalformed},
-		{name: "serial range min 0", krl: cat(hdr, certSec(ca, sec(0x21, u64(0), u64(9)))), wantErr: ErrMalformed},
-		{name: "serial range min > max", krl: cat(hdr, certSec(ca, sec(0x21, u64(9), u64(5)))), wantErr: ErrMalformed},
-		{name: "serial range trailing data", krl: cat(hdr, certSec(ca, sec(0x21, u64(1), u64(9), u64(3)))), wantErr: ErrMalformed},
-		{name: "bitmap trailing data", krl: cat(hdr, certSec(ca, sec(0x22, u64(3), str([]byte{0x07}), []byte{0}))), wantErr: ErrMalformed},
-		{name: "bitmap negative", krl: cat(hdr, certSec(ca, sec(0x22, u64(3), str([]byte{0x87})))), wantErr: ErrMalformed},
-		{name: "bitmap revokes serial 0", krl: cat(hdr, certSec(ca, sec(0x22, u64(0), str([]byte{0x21})))), wantErr: ErrMalformed},
-		{name: "bitmap wraps", krl: cat(hdr, certSec(ca, sec(0x22, u64(0xfffffffffffffffe), str([]byte{0x07})))), wantErr: ErrMalformed},
-		{name: "bitmap wraps high bit", krl: cat(hdr, certSec(ca, sec(0x22, u64(0xfffffffffffffff9), str([]byte{0x01, 0x00})))), wantErr: ErrMalformed},
-		{name: "key ID trailing byte", krl: cat(hdr, certSec(ca, sec(0x23, str([]byte("alice-cert")), []byte{0}))), wantErr: ErrMalformed},
-		{name: "certificate extension trailing data", krl: cat(hdr, certSec(ca, sec(0x39, ext("x@example.org", 0, ""), []byte("z")), serial5)), wantErr: ErrMalformed},
+		{
+			name:    "reserved length 0xFFFFFFFF",
+			krl:     cat(hdr[:36], u32(0xFFFFFFFF), make([]byte, 8)),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "section length past end",
+			krl:     cat(hdr, []byte{0x02}, u32(100), str(user)),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "explicit key trailing bytes",
+			krl:     cat(hdr, sec(0x02, str(user), []byte{0, 0})),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "sha1 hash of 21 bytes",
+			krl:     cat(hdr, sec(0x03, str(make([]byte, 21)))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "sha256 hash of 33 bytes",
+			krl:     cat(hdr, sec(0x05, str(make([]byte, 33)))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "sha1 hash of 19 bytes",
+			krl:     cat(hdr, sec(0x03, str(make([]byte, 19)))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "sha256 hash of 31 bytes",
+			krl:     cat(hdr, sec(0x05, str(make([]byte, 31)))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "extension without contents",
+			krl:     cat(hdr, sec(0xff, str([]byte("x@example.org")), []byte{0})),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "extension trailing data",
+			krl:     cat(hdr, sec(0xff, ext("x@example.org", 0, ""), []byte("z"))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "certificate section without reserved",
+			krl:     cat(hdr, sec(0x01, str(ca))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "subsection truncated",
+			krl:     cat(hdr, certSec(ca, serial5, []byte{0x20, 0})),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "CA key garbage",
+			krl:     cat(hdr, certSec([]byte("abc"), serial5)),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "CA key trailing byte",
+			krl:     cat(hdr, certSec(cat(ca, []byte{0}), serial5)),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "CA key RSA negative modulus",
+			krl:     cat(hdr, certSec(negativeRSABlob, serial5)),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "CA key RSA negative one modulus",
+			krl:     cat(hdr, certSec(rsaModulusBlob([]byte{0xff}), serial5)),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "CA key short ed25519",
+			krl:     cat(hdr, certSec(cat(str([]byte("ssh-ed25519")), str(make([]byte, 31))), serial5)),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "serial list holding 0",
+			krl:     cat(hdr, certSec(ca, sec(0x20, u64(5), u64(0)))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "serial list of 12 bytes",
+			krl:     cat(hdr, certSec(ca, sec(0x20, u64(5), u32(0)))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "serial range min 0",
+			krl:     cat(hdr, certSec(ca, sec(0x21, u64(0), u64(9)))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "serial range min > max",
+			krl:     cat(hdr, certSec(ca, sec(0x21, u64(9), u64(5)))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "serial range trailing data",
+			krl:     cat(hdr, certSec(ca, sec(0x21, u64(1), u64(9), u64(3)))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "bitmap trailing data",
+			krl:     cat(hdr, certSec(ca, sec(0x22, u64(3), str([]byte{0x07}), []byte{0}))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "bitmap negative",
+			krl:     cat(hdr, certSec(ca, sec(0x22, u64(3), str([]byte{0x87})))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "bitmap revokes serial 0",
+			krl:     cat(hdr, certSec(ca, sec(0x22, u64(0), str([]byte{0x21})))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "bitmap wraps",
+			krl:     cat(hdr, certSec(ca, sec(0x22, u64(0xfffffffffffffffe), str([]byte{0x07})))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "bitmap wraps high bit",
+			krl:     cat(hdr, certSec(ca, sec(0x22, u64(0xfffffffffffffff9), str([]byte{0x01, 0x00})))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "key ID trailing byte",
+			krl:     cat(hdr, certSec(ca, sec(0x23, str([]byte("alice-cert")), []byte{0}))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "certificate extension trailing data",
+			krl:     cat(hdr, certSec(ca, sec(0x39, ext("x@example.org", 0, ""), []byte("z")), serial5)),
+			wantErr: ErrMalformed,
+		},
 
 		// Unsupported.
 		{name: "format version 2", krl: header(2, 0, "", ""), wantErr: ErrUnsupported},
 		{name: "unknown section 99", krl: cat(hdr, sec(99)), wantErr: ErrUnsupported},
-		{name: "critical extension", krl: cat(hdr, sec(0xff, ext("x@example.org", 1, ""))), wantErr: ErrUnsupported},
-		{name: "extension critical byte 2", krl: cat(hdr, sec(0xff, ext("x@example.org", 2, ""))), wantErr: ErrUnsupported},
-		{name: "unknown subsection 0x40", krl: cat(hdr, certSec(ca, sec(0x40))), wantErr: ErrUnsupported},
-		{name: "critical certificate extension", krl: cat(hdr, certSec(ca, sec(0x39, ext("x@example.org", 1, "")), serial5)), wantErr: ErrUnsupported},
-		{name: "CA key DSA", krl: cat(hdr, certSec(cat(str([]byte("ssh-dss")), mpint(big.NewInt(23)), mpint(big.NewInt(11)), mpint(big.NewInt(4)), mpint(big.NewInt(8))), serial5)), wantErr: ErrUnsupported},
-		{name: "CA key unknown type", krl: cat(hdr, certSec(cat(str([]byte("ssh-foo")), str(make([]byte, 32))), serial5)), wantErr: ErrUnsupported},
-		{name: "CA key ML-DSA-44", krl: cat(hdr, certSec(mldsaBlob(t, ssh.KeyAlgoMLDSA44), serial5)), wantErr: ErrUnsupported},
-		{name: "CA key RSA zero modulus", krl: cat(hdr, certSec(rsaModulusBlob(nil), serial5)), wantErr: ErrUnsupported},
-		{name: "CA key RSA 1023 bits", krl: cat(hdr, certSec(rsaBlob(1023), serial5)), wantErr: ErrUnsupported},
-		{name: "CA key RSA 16385 bits", krl: cat(hdr, certSec(rsaBlob(16385), serial5)), wantErr: ErrMalformed},
-		{name: "signature section", krl: cat(hdr, sec(0x02, str(other)), []byte{0x04}, str(ca), str(make([]byte, 64))), wantErr: ErrUnsupported, stricter: true},
-		{name: "signature section cut short", krl: cat(hdr, []byte{0x04}, str(ca)), wantErr: ErrUnsupported},
-		{name: "CA key is a certificate", krl: cat(hdr, certSec(userCert, serial5)), wantErr: ErrUnsupported, stricter: true},
-		{name: "RSA CA key with negative exponent", krl: cat(hdr, certSec(rsaBlobE(2048, []byte{0x80, 0, 1}), serial5)), wantErr: ErrMalformed},
-		{name: "RSA CA key with exponent 4 and serial 0", krl: cat(hdr, certSec(rsaBlobE(2048, []byte{4}), sec(0x20, u64(0)))), wantErr: ErrMalformed},
-		{name: "RSA CA key with exponent 4 and 1023 bits", krl: cat(hdr, certSec(rsaBlobE(1023, []byte{4}), serial5)), wantErr: ErrUnsupported},
-		{name: "RSA CA key with exponent 4 and unknown subsection", krl: cat(hdr, certSec(rsaBlobE(2048, []byte{4}), sec(0x40))), wantErr: ErrUnsupported},
+		{
+			name:    "critical extension",
+			krl:     cat(hdr, sec(0xff, ext("x@example.org", 1, ""))),
+			wantErr: ErrUnsupported,
+		},
+		{
+			name:    "extension critical byte 2",
+			krl:     cat(hdr, sec(0xff, ext("x@example.org", 2, ""))),
+			wantErr: ErrUnsupported,
+		},
+		{
+			name:    "unknown subsection 0x40",
+			krl:     cat(hdr, certSec(ca, sec(0x40))),
+			wantErr: ErrUnsupported,
+		},
+		{
+			name:    "critical certificate extension",
+			krl:     cat(hdr, certSec(ca, sec(0x39, ext("x@example.org", 1, "")), serial5)),
+			wantErr: ErrUnsupported,
+		},
+		{
+			name: "CA key DSA",
+			krl: cat(hdr, certSec(cat(
+				str([]byte("ssh-dss")),
+				mpint(big.NewInt(23)), mpint(big.NewInt(11)),
+				mpint(big.NewInt(4)), mpint(big.NewInt(8)),
+			), serial5)),
+			wantErr: ErrUnsupported,
+		},
+		{
+			name:    "CA key unknown type",
+			krl:     cat(hdr, certSec(cat(str([]byte("ssh-foo")), str(make([]byte, 32))), serial5)),
+			wantErr: ErrUnsupported,
+		},
+		{
+			name:    "CA key ML-DSA-44",
+			krl:     cat(hdr, certSec(mldsaBlob(t, ssh.KeyAlgoMLDSA44), serial5)),
+			wantErr: ErrUnsupported,
+		},
+		{
+			name:    "CA key RSA zero modulus",
+			krl:     cat(hdr, certSec(rsaModulusBlob(nil), serial5)),
+			wantErr: ErrUnsupported,
+		},
+		{
+			name:    "CA key RSA 1023 bits",
+			krl:     cat(hdr, certSec(rsaBlob(1023), serial5)),
+			wantErr: ErrUnsupported,
+		},
+		{
+			name:    "CA key RSA 16385 bits",
+			krl:     cat(hdr, certSec(rsaBlob(16385), serial5)),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:     "signature section",
+			krl:      cat(hdr, sec(0x02, str(other)), []byte{0x04}, str(ca), str(make([]byte, 64))),
+			wantErr:  ErrUnsupported,
+			stricter: true,
+		},
+		{
+			name:    "signature section cut short",
+			krl:     cat(hdr, []byte{0x04}, str(ca)),
+			wantErr: ErrUnsupported,
+		},
+		{
+			name:     "CA key is a certificate",
+			krl:      cat(hdr, certSec(userCert, serial5)),
+			wantErr:  ErrUnsupported,
+			stricter: true,
+		},
+		{
+			name:    "RSA CA key with negative exponent",
+			krl:     cat(hdr, certSec(rsaBlobE(2048, []byte{0x80, 0, 1}), serial5)),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "RSA CA key with exponent 4 and serial 0",
+			krl:     cat(hdr, certSec(rsaBlobE(2048, []byte{4}), sec(0x20, u64(0)))),
+			wantErr: ErrMalformed,
+		},
+		{
+			name:    "RSA CA key with exponent 4 and 1023 bits",
+			krl:     cat(hdr, certSec(rsaBlobE(1023, []byte{4}), serial5)),
+			wantErr: ErrUnsupported,
+		},
+		{
+			name:    "RSA CA key with exponent 4 and unknown subsection",
+			krl:     cat(hdr, certSec(rsaBlobE(2048, []byte{4}), sec(0x40))),
+			wantErr: ErrUnsupported,
+		},
 
 		// Accepted.
-		{name: "terminated key ID", krl: cat(hdr, certSec(ca, sec(0x23, str([]byte("alice-cert\x00"))))), certRevoked: true},
-		{name: "terminated comment and binary reserved", krl: header(1, 0, "a\x00b", "comment\x00")},
-		{name: "terminated extension name and binary contents", krl: cat(hdr, sec(0xff, ext("name\x00", 0, "a\x00b")))},
-		{name: "bitmap 2048 byte magnitude", krl: bitmap(bytes.Repeat([]byte{1}, 2048)), certRevoked: true},
-		{name: "bitmap 2048 byte magnitude with sign padding", krl: bitmap(cat([]byte{0}, bytes.Repeat([]byte{0x81}, 2048))), certRevoked: true},
-		{name: "bitmap 2049 byte padded wire value", krl: bitmap(cat(make([]byte, 2048), []byte{1})), certRevoked: true},
+		{
+			name:        "terminated key ID",
+			krl:         cat(hdr, certSec(ca, sec(0x23, str([]byte("alice-cert\x00"))))),
+			certRevoked: true,
+		},
+		{
+			name: "terminated comment and binary reserved",
+			krl:  header(1, 0, "a\x00b", "comment\x00"),
+		},
+		{
+			name: "terminated extension name and binary contents",
+			krl:  cat(hdr, sec(0xff, ext("name\x00", 0, "a\x00b"))),
+		},
+		{
+			name:        "bitmap 2048 byte magnitude",
+			krl:         bitmap(bytes.Repeat([]byte{1}, 2048)),
+			certRevoked: true,
+		},
+		{
+			name:        "bitmap 2048 byte magnitude with sign padding",
+			krl:         bitmap(cat([]byte{0}, bytes.Repeat([]byte{0x81}, 2048))),
+			certRevoked: true,
+		},
+		{
+			name:        "bitmap 2049 byte padded wire value",
+			krl:         bitmap(cat(make([]byte, 2048), []byte{1})),
+			certRevoked: true,
+		},
 		{name: "header only", krl: hdr},
 		{name: "non-zero flags", krl: header(1, 7, "", "")},
-		{name: "reserved and comment", krl: cat(header(1, 0, "r", "c"), sec(0x02, str(user))), certRevoked: true, plainRevoked: true},
-		{name: "non-critical extension", krl: cat(hdr, sec(0xff, ext("x@example.org", 0, "body")), sec(0x02, str(user))), certRevoked: true, plainRevoked: true},
-		{name: "non-critical certificate extension", krl: cat(hdr, certSec(ca, sec(0x39, ext("x@example.org", 0, "")), serial5)), certRevoked: true},
+		{
+			name:         "reserved and comment",
+			krl:          cat(header(1, 0, "r", "c"), sec(0x02, str(user))),
+			certRevoked:  true,
+			plainRevoked: true,
+		},
+		{
+			name:         "non-critical extension",
+			krl:          cat(hdr, sec(0xff, ext("x@example.org", 0, "body")), sec(0x02, str(user))),
+			certRevoked:  true,
+			plainRevoked: true,
+		},
+		{
+			name:        "non-critical certificate extension",
+			krl:         cat(hdr, certSec(ca, sec(0x39, ext("x@example.org", 0, "")), serial5)),
+			certRevoked: true,
+		},
 		{name: "empty explicit key section", krl: cat(hdr, sec(0x02))},
 		{name: "empty explicit key blob", krl: cat(hdr, sec(0x02, str(nil)))},
 		{name: "garbage explicit key blob", krl: cat(hdr, sec(0x02, str([]byte("abc"))))},
-		{name: "explicit key of unknown type", krl: cat(hdr, sec(0x02, str(cat(str([]byte("ssh-foo")), str(make([]byte, 32))))))},
+		{
+			name: "explicit key of unknown type",
+			krl:  cat(hdr, sec(0x02, str(cat(str([]byte("ssh-foo")), str(make([]byte, 32)))))),
+		},
 		{name: "explicit key holding a certificate", krl: cat(hdr, sec(0x02, str(userCert)))},
 		{name: "explicit key differs by one bit", krl: cat(hdr, sec(0x02, str(flip(user, -1, 1))))},
-		{name: "sha256 differs by one bit", krl: cat(hdr, sec(0x05, str(flip(userSHA256[:], 0, 1))))},
-		{name: "key ID differs by one byte", krl: cat(hdr, certSec(ca, sec(0x23, str([]byte("Alice-cert")))))},
-		{name: "duplicate explicit key", krl: cat(hdr, sec(0x02, str(user), str(user))), certRevoked: true, plainRevoked: true},
+		{
+			name: "sha256 differs by one bit",
+			krl:  cat(hdr, sec(0x05, str(flip(userSHA256[:], 0, 1)))),
+		},
+		{
+			name: "key ID differs by one byte",
+			krl:  cat(hdr, certSec(ca, sec(0x23, str([]byte("Alice-cert"))))),
+		},
+		{
+			name:         "duplicate explicit key",
+			krl:          cat(hdr, sec(0x02, str(user), str(user))),
+			certRevoked:  true,
+			plainRevoked: true,
+		},
 		{name: "empty sha256 section", krl: cat(hdr, sec(0x05))},
-		{name: "sha256 hashes out of order", krl: cat(hdr, sec(0x05, str(h2[:]), str(h1[:]))), certRevoked: true, plainRevoked: true},
-		{name: "sha256 duplicate hash", krl: cat(hdr, sec(0x05, str(h1[:]), str(h1[:]), str(h2[:]))), certRevoked: true, plainRevoked: true},
+		{
+			name:         "sha256 hashes out of order",
+			krl:          cat(hdr, sec(0x05, str(h2[:]), str(h1[:]))),
+			certRevoked:  true,
+			plainRevoked: true,
+		},
+		{
+			name:         "sha256 duplicate hash",
+			krl:          cat(hdr, sec(0x05, str(h1[:]), str(h1[:]), str(h2[:]))),
+			certRevoked:  true,
+			plainRevoked: true,
+		},
 		{name: "sha1 of CA key", krl: cat(hdr, sec(0x03, str(caSHA1[:]))), certRevoked: true},
 		{name: "sha256 of CA key", krl: cat(hdr, sec(0x05, str(caSHA256[:]))), certRevoked: true},
 		{name: "sha1 of certificate blob", krl: cat(hdr, sec(0x03, str(certSHA1[:])))},
 		{name: "sha256 of certificate blob", krl: cat(hdr, sec(0x05, str(certSHA256[:])))},
-		{name: "RSA CA key with non-minimal exponent", krl: cat(hdr, certSec(caRSANonCanonical, serial5)), cert: "user3-cert.pub", certRevoked: true},
-		{name: "explicit RSA CA key with non-minimal exponent", krl: cat(hdr, sec(0x02, str(caRSANonCanonical))), cert: "user3-cert.pub"},
+		{
+			name:        "RSA CA key with non-minimal exponent",
+			krl:         cat(hdr, certSec(caRSANonCanonical, serial5)),
+			cert:        "user3-cert.pub",
+			certRevoked: true,
+		},
+		{
+			name: "explicit RSA CA key with non-minimal exponent",
+			krl:  cat(hdr, sec(0x02, str(caRSANonCanonical))),
+			cert: "user3-cert.pub",
+		},
 		{name: "certificate section without subsections", krl: cat(hdr, certSec(ca))},
 		// x/crypto cannot parse these CA keys; IsRevoked revokes every
 		// certificate from them, so the sections are checked and skipped.
-		{name: "RSA CA key with exponent 4", krl: cat(hdr, certSec(rsaBlobE(2048, []byte{4}), serial5))},
-		{name: "RSA CA key with exponent 2^25+1", krl: cat(hdr, certSec(rsaBlobE(2048, []byte{2, 0, 0, 1}), serial5))},
-		{name: "RSA CA key with empty exponent", krl: cat(hdr, certSec(rsaBlobE(2048, nil), serial5))},
-		{name: "RSA CA key with exponent 4 and a revoked key", krl: cat(hdr, certSec(rsaBlobE(2048, []byte{4}), serial5), sec(0x02, str(user))), certRevoked: true, plainRevoked: true},
-		{name: "certificate section reserved non-empty", krl: cat(hdr, sec(0x01, str(ca), str([]byte("junk")), serial5)), certRevoked: true},
-		{name: "two certificate sections for one CA", krl: cat(hdr, certSec(ca, sec(0x20, u64(7))), certSec(ca, serial5)), certRevoked: true},
+		{
+			name: "RSA CA key with exponent 4",
+			krl:  cat(hdr, certSec(rsaBlobE(2048, []byte{4}), serial5)),
+		},
+		{
+			name: "RSA CA key with exponent 2^25+1",
+			krl:  cat(hdr, certSec(rsaBlobE(2048, []byte{2, 0, 0, 1}), serial5)),
+		},
+		{
+			name: "RSA CA key with empty exponent",
+			krl:  cat(hdr, certSec(rsaBlobE(2048, nil), serial5)),
+		},
+		{
+			name:         "RSA CA key with exponent 4 and a revoked key",
+			krl:          cat(hdr, certSec(rsaBlobE(2048, []byte{4}), serial5), sec(0x02, str(user))),
+			certRevoked:  true,
+			plainRevoked: true,
+		},
+		{
+			name:        "certificate section reserved non-empty",
+			krl:         cat(hdr, sec(0x01, str(ca), str([]byte("junk")), serial5)),
+			certRevoked: true,
+		},
+		{
+			name:        "two certificate sections for one CA",
+			krl:         cat(hdr, certSec(ca, sec(0x20, u64(7))), certSec(ca, serial5)),
+			certRevoked: true,
+		},
 		{name: "empty serial list", krl: cat(hdr, certSec(ca, sec(0x20)))},
-		{name: "serial list duplicate", krl: cat(hdr, certSec(ca, sec(0x20, u64(5), u64(5)))), certRevoked: true},
-		{name: "serial list unsorted", krl: cat(hdr, certSec(ca, sec(0x20, u64(9), u64(5)))), certRevoked: true},
-		{name: "serial range of one", krl: cat(hdr, certSec(ca, sec(0x21, u64(5), u64(5)))), certRevoked: true},
-		{name: "serial range to max", krl: cat(hdr, certSec(ca, sec(0x21, u64(1), u64(1<<64-1)))), certRevoked: true},
-		{name: "serial ranges overlap", krl: cat(hdr, certSec(ca, sec(0x21, u64(1), u64(9)), sec(0x21, u64(3), u64(20)))), certRevoked: true},
-		{name: "bitmap non-minimal", krl: cat(hdr, certSec(ca, sec(0x22, u64(3), str([]byte{0x00, 0x07})))), certRevoked: true},
+		{
+			name:        "serial list duplicate",
+			krl:         cat(hdr, certSec(ca, sec(0x20, u64(5), u64(5)))),
+			certRevoked: true,
+		},
+		{
+			name:        "serial list unsorted",
+			krl:         cat(hdr, certSec(ca, sec(0x20, u64(9), u64(5)))),
+			certRevoked: true,
+		},
+		{
+			name:        "serial range of one",
+			krl:         cat(hdr, certSec(ca, sec(0x21, u64(5), u64(5)))),
+			certRevoked: true,
+		},
+		{
+			name:        "serial range to max",
+			krl:         cat(hdr, certSec(ca, sec(0x21, u64(1), u64(1<<64-1)))),
+			certRevoked: true,
+		},
+		{
+			name:        "serial ranges overlap",
+			krl:         cat(hdr, certSec(ca, sec(0x21, u64(1), u64(9)), sec(0x21, u64(3), u64(20)))),
+			certRevoked: true,
+		},
+		{
+			name:        "bitmap non-minimal",
+			krl:         cat(hdr, certSec(ca, sec(0x22, u64(3), str([]byte{0x00, 0x07})))),
+			certRevoked: true,
+		},
 		{name: "bitmap zero", krl: cat(hdr, certSec(ca, sec(0x22, u64(3), str(nil))))},
-		{name: "bitmap ends at max serial", krl: cat(hdr, certSec(ca, sec(0x22, u64(0xfffffffffffffffd), str([]byte{0x07}))))},
-		{name: "bitmap offset 0 without serial 0", krl: cat(hdr, certSec(ca, sec(0x22, u64(0), str([]byte{0x02}))))},
-		{name: "bitmap misses serial", krl: cat(hdr, certSec(ca, sec(0x22, u64(3), str([]byte{0x0b}))))},
+		{
+			name: "bitmap ends at max serial",
+			krl:  cat(hdr, certSec(ca, sec(0x22, u64(0xfffffffffffffffd), str([]byte{0x07})))),
+		},
+		{
+			name: "bitmap offset 0 without serial 0",
+			krl:  cat(hdr, certSec(ca, sec(0x22, u64(0), str([]byte{0x02})))),
+		},
+		{
+			name: "bitmap misses serial",
+			krl:  cat(hdr, certSec(ca, sec(0x22, u64(3), str([]byte{0x0b})))),
+		},
 		{name: "empty key ID subsection", krl: cat(hdr, certSec(ca, sec(0x23)))},
 		{name: "empty key ID", krl: cat(hdr, certSec(ca, sec(0x23, str(nil))))},
-		{name: "duplicate key ID", krl: cat(hdr, certSec(ca, sec(0x23, str([]byte("alice-cert")), str([]byte("alice-cert"))))), certRevoked: true},
+		{
+			name:        "duplicate key ID",
+			krl:         cat(hdr, certSec(ca, sec(0x23, str([]byte("alice-cert")), str([]byte("alice-cert"))))),
+			certRevoked: true,
+		},
 		{name: "CA key RSA 1024 bits", krl: cat(hdr, certSec(rsaBlob(1024), serial5))},
 		{name: "CA key RSA 16384 bits", krl: cat(hdr, certSec(rsaBlob(16384), serial5))},
-		{name: "CA key sk-ecdsa", krl: cat(hdr, certSec(skECDSA.PublicKey().Marshal(), serial5)), certKey: skECDSACert, certRevoked: true},
-		{name: "CA key sk-ed25519", krl: cat(hdr, certSec(skEd25519.PublicKey().Marshal(), serial5)), certKey: skEd25519Cert, certRevoked: true},
-		{name: "CA key sk-ecdsa, other CA's certificate", krl: cat(hdr, certSec(skECDSA.PublicKey().Marshal(), serial5)), certKey: skEd25519Cert},
-		{name: "CA key sk-ed25519, key ID", krl: cat(hdr, certSec(skEd25519.PublicKey().Marshal(), sec(0x23, str([]byte("alice-cert"))))), certKey: skEd25519Cert, certRevoked: true},
+		{
+			name:        "CA key sk-ecdsa",
+			krl:         cat(hdr, certSec(skECDSA.PublicKey().Marshal(), serial5)),
+			certKey:     skECDSACert,
+			certRevoked: true,
+		},
+		{
+			name:        "CA key sk-ed25519",
+			krl:         cat(hdr, certSec(skEd25519.PublicKey().Marshal(), serial5)),
+			certKey:     skEd25519Cert,
+			certRevoked: true,
+		},
+		{
+			name:    "CA key sk-ecdsa, other CA's certificate",
+			krl:     cat(hdr, certSec(skECDSA.PublicKey().Marshal(), serial5)),
+			certKey: skEd25519Cert,
+		},
+		{
+			name:        "CA key sk-ed25519, key ID",
+			krl:         cat(hdr, certSec(skEd25519.PublicKey().Marshal(), sec(0x23, str([]byte("alice-cert"))))),
+			certKey:     skEd25519Cert,
+			certRevoked: true,
+		},
 	}
 }
 
@@ -517,17 +942,19 @@ func TestParseBinary_NoCASection(t *testing.T) {
 
 func TestParseBinary_BoundedAlloc(t *testing.T) {
 	pad := func(b []byte) []byte { return append(b, make([]byte, 100-len(b))...) }
+	// The head of a certificate section of 51 bytes with an empty CA key.
+	certHead := cat(hdr, []byte{0x01}, u32(51), str(nil), str(nil))
 	for _, tc := range []struct {
 		name string
 		krl  []byte
 	}{
 		// A truthful certificate section whose serial list subsection
 		// claims 2^31-8 bytes, about 2^28 serials.
-		{"serial list", pad(cat(hdr, []byte{0x01}, u32(51), str(nil), str(nil), []byte{0x20}, u32(0x7FFFFFF8)))},
+		{name: "serial list", krl: pad(cat(certHead, []byte{0x20}, u32(0x7FFFFFF8)))},
 		// A key ID subsection whose first string claims 2^31 bytes.
-		{"key ID", pad(cat(hdr, []byte{0x01}, u32(51), str(nil), str(nil), []byte{0x23}, u32(38), u32(0x80000000)))},
+		{name: "key ID", krl: pad(cat(certHead, []byte{0x23}, u32(38), u32(0x80000000)))},
 		// An explicit key section claiming 2^31 bytes of blobs.
-		{"explicit key", pad(cat(hdr, []byte{0x02}, u32(0x80000000)))},
+		{name: "explicit key", krl: pad(cat(hdr, []byte{0x02}, u32(0x80000000)))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			require.Len(t, tc.krl, 100)

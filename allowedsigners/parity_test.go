@@ -299,38 +299,54 @@ func fileParities() []fileParity {
 	cases := []fileParity{
 		// Only the bad lines are refused. With other's key no
 		// line matches, so ssh-keygen reads, and reports, every line.
-		{name: "refuses only bad lines",
-			content: func(w *parityWorld) string { return parseAllInput(other(w)) }},
+		{
+			name:    "refuses only bad lines",
+			content: func(w *parityWorld) string { return parseAllInput(other(w)) },
+		},
 		// ssh-keygen stops at the first line matching the key.
-		{name: "bad lines before a good one", good: true,
+		{
+			name: "bad lines before a good one",
+			good: true,
 			content: func(w *parityWorld) string {
 				return "a@x bogus " + signer(w) + "\nb@x\n# c\na@x " + signer(w) + "\n"
-			}},
+			},
+		},
 		// Every TestParse line in one file, for other's key.
-		{name: "every TestParse line",
+		{
+			name: "every TestParse line",
 			content: func(w *parityWorld) string {
 				var b strings.Builder
 				for _, c := range parseCases(w.t, w.other) {
 					b.WriteString(c.in + "\n")
 				}
 				return b.String()
-			}},
+			},
+		},
 		// ssh-keygen reads a line of any length. Here only line 1
 		// names a@x, so it must be read whole.
-		{name: "line with a 2 MiB comment", good: true,
+		{
+			name: "line with a 2 MiB comment",
+			good: true,
 			content: func(w *parityWorld) string {
 				return "a@x " + signer(w) + " " + strings.Repeat("c", 2<<20) + "\r\nb@x " + signer(w) + "\n"
-			}},
+			},
+		},
 		// The long line does not match, and counts as one line: the bad
 		// line after it is line 2.
-		{name: "bad line after a 2 MiB line", good: true,
+		{
+			name: "bad line after a 2 MiB line",
+			good: true,
 			content: func(w *parityWorld) string {
 				return "b@x " + other(w) + " " + strings.Repeat("c", 2<<20) + "\r\nb@x\na@x " + signer(w) + "\n"
-			}},
+			},
+		},
 	}
 	for name, in := range lineEndingInputs("K") {
-		cases = append(cases, fileParity{name: "line endings: " + name, good: true,
-			content: func(w *parityWorld) string { return strings.ReplaceAll(in, "K", signer(w)) }})
+		cases = append(cases, fileParity{
+			name:    "line endings: " + name,
+			good:    true,
+			content: func(w *parityWorld) string { return strings.ReplaceAll(in, "K", signer(w)) },
+		})
 	}
 	sort.Slice(cases, func(i, j int) bool { return cases[i].name < cases[j].name })
 	return cases
@@ -418,30 +434,75 @@ var boundParities = []boundParity{
 	// OpenSSH 10.5 and earlier read 14:00 in Amsterdam as 13:00Z all
 	// year, at the standard offset; 10.6 reads it at the offset in
 	// force, 12:00Z in June. The strict valid-before is 12:00Z in June.
-	{name: "valid-before, before both readings", zone: "Europe/Amsterdam",
-		options: `valid-before="202406011400"`, at: "202406011159Z"},
-	{name: "valid-before, between the readings", zone: "Europe/Amsterdam",
-		options: `valid-before="202406011400"`, at: "202406011230Z", varies: true},
-	{name: "valid-before, at the later reading", zone: "Europe/Amsterdam",
-		options: `valid-before="202406011400"`, at: "202406011300Z", varies: true},
-	{name: "valid-before, after both readings", zone: "Europe/Amsterdam",
-		options: `valid-before="202406011400"`, at: "202406011301Z"},
-	{name: "valid-after, before both readings", zone: "Europe/Amsterdam",
-		options: `valid-after="202406011400"`, at: "202406011159Z"},
-	{name: "valid-after, between the readings", zone: "Europe/Amsterdam",
-		options: `valid-after="202406011400"`, at: "202406011230Z", varies: true},
-	{name: "valid-after, at the later reading", zone: "Europe/Amsterdam",
-		options: `valid-after="202406011400"`, at: "202406011300Z"},
+	{
+		name:    "valid-before, before both readings",
+		zone:    "Europe/Amsterdam",
+		options: `valid-before="202406011400"`,
+		at:      "202406011159Z",
+	},
+	{
+		name:    "valid-before, between the readings",
+		zone:    "Europe/Amsterdam",
+		options: `valid-before="202406011400"`,
+		at:      "202406011230Z",
+		varies:  true,
+	},
+	{
+		name:    "valid-before, at the later reading",
+		zone:    "Europe/Amsterdam",
+		options: `valid-before="202406011400"`,
+		at:      "202406011300Z",
+		varies:  true,
+	},
+	{
+		name:    "valid-before, after both readings",
+		zone:    "Europe/Amsterdam",
+		options: `valid-before="202406011400"`,
+		at:      "202406011301Z",
+	},
+	{
+		name:    "valid-after, before both readings",
+		zone:    "Europe/Amsterdam",
+		options: `valid-after="202406011400"`,
+		at:      "202406011159Z",
+	},
+	{
+		name:    "valid-after, between the readings",
+		zone:    "Europe/Amsterdam",
+		options: `valid-after="202406011400"`,
+		at:      "202406011230Z",
+		varies:  true,
+	},
+	{
+		name:    "valid-after, at the later reading",
+		zone:    "Europe/Amsterdam",
+		options: `valid-after="202406011400"`,
+		at:      "202406011300Z",
+	},
 	// Dublin flags its winter time as daylight saving, and platforms
 	// disagree on its standard offset: ssh-keygen 10.3 reads 14:00 in
 	// January as 14:00Z on macOS and as 13:00Z with glibc. The strict
 	// valid-before is 13:00Z and the strict valid-after 14:00Z.
-	{name: "Dublin valid-before, between the readings", zone: "Europe/Dublin",
-		options: `valid-before="202401011400"`, at: "202401011330Z", varies: true},
-	{name: "Dublin valid-after, at the later reading", zone: "Europe/Dublin",
-		options: `valid-after="202401011400"`, at: "202401011400Z"},
-	{name: "Dublin valid-after, between the readings", zone: "Europe/Dublin",
-		options: `valid-after="202401011400"`, at: "202401011359Z", varies: true},
+	{
+		name:    "Dublin valid-before, between the readings",
+		zone:    "Europe/Dublin",
+		options: `valid-before="202401011400"`,
+		at:      "202401011330Z",
+		varies:  true,
+	},
+	{
+		name:    "Dublin valid-after, at the later reading",
+		zone:    "Europe/Dublin",
+		options: `valid-after="202401011400"`,
+		at:      "202401011400Z",
+	},
+	{
+		name:    "Dublin valid-after, between the readings",
+		zone:    "Europe/Dublin",
+		options: `valid-after="202401011400"`,
+		at:      "202401011359Z",
+		varies:  true,
+	},
 }
 
 func TestParity_Bounds(t *testing.T) {

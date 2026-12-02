@@ -86,7 +86,8 @@ func gitTimes(t time.Time, local *time.Location) []time.Time {
 			continue
 		}
 		seen[off] = true
-		at := time.Date(year, wall.Month(), wall.Day(), wall.Hour(), wall.Minute(), wall.Second(), 0, time.FixedZone("", off))
+		at := time.Date(year, wall.Month(), wall.Day(),
+			wall.Hour(), wall.Minute(), wall.Second(), 0, time.FixedZone("", off))
 		if !at.Equal(t) {
 			times = append(times, at)
 		}

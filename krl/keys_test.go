@@ -154,7 +154,8 @@ func testRSAExp(t testing.TB, e int) ssh.Signer {
 }
 
 func (s rsaExpSigner) PublicKey() ssh.PublicKey {
-	return rawKey{ssh.KeyAlgoRSA, cat(str([]byte(ssh.KeyAlgoRSA)), mpint(big.NewInt(int64(s.k.E))), mpint(s.k.N))}
+	return rawKey{ssh.KeyAlgoRSA,
+		cat(str([]byte(ssh.KeyAlgoRSA)), mpint(big.NewInt(int64(s.k.E))), mpint(s.k.N))}
 }
 
 func (s rsaExpSigner) Sign(rand io.Reader, data []byte) (*ssh.Signature, error) {

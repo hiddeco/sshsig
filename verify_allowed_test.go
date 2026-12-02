@@ -234,49 +234,184 @@ const (
 
 func verifyAllowedCases() []verifyAllowedCase {
 	return []verifyAllowedCase{
-		{name: "principal given", lines: "alice {signer}", principal: "alice", want: "alice", line: 1},
-		{name: "other entry", lines: "bob {other}\nalice {signer}", principal: "alice", want: "alice", line: 2},
-		{name: "not listed", lines: "alice {signer}", principal: "bob", errs: errNotPrincipal},
-		{name: "namespace not allowed", lines: `alice namespaces="file" {signer}`, principal: "alice",
-			errs: []error{allowedsigners.ErrNamespaceNotAllowed}},
-		{name: "later line allows the namespace", lines: "alice namespaces=\"file\" {signer}\nalice {signer}",
-			principal: "alice", want: "alice", line: 2},
-		{name: "wildcard principal", lines: "* {signer}", principal: "carol", want: "carol", line: 1},
-		{name: "principal with a blank", lines: `"al ice" {signer}`, principal: "al ice", want: "al ice", line: 1},
-		{name: "unknown signer", lines: "alice {signer}", sig: "other", principal: "alice", errs: errNotPrincipal},
-		{name: "expired line", lines: `alice valid-before="20200101" {signer}`, principal: "alice",
-			errs: []error{allowedsigners.ErrOutsideValidity}},
-		{name: "certificate", lines: "alice cert-authority {ca}", sig: "cert", principal: "alice", want: "alice", line: 1},
-		{name: "certificate, other principal", lines: "bob cert-authority {ca}", sig: "cert", principal: "bob",
-			errs: errNotPrincipal},
-		{name: "forged certificate", lines: "alice cert-authority {ca}", sig: "forged cert", principal: "alice",
-			errs: []error{ErrInvalidSignature, ErrInvalidCertificate}, notErrs: errNotPrincipal},
-		{name: "non-canonical certificate", stricter: stricterNonCanonical, lines: "alice cert-authority {ca}",
-			sig: "non-canonical", principal: "alice",
-			errs: []error{allowedsigners.ErrCertificateRejected, allowedsigners.ErrStricter}},
-		{name: "tampered message", lines: "alice {signer}", message: []byte("tampered\n"), principal: "alice",
-			errs: []error{ErrInvalidSignature, ErrSignatureMismatch}},
-		{name: "other namespace", lines: "alice {signer}", sig: "signer in file", principal: "alice",
-			errs: []error{ErrInvalidSignature, ErrNamespaceMismatch}, notErrs: errNotPrincipal},
+		{
+			name:      "principal given",
+			lines:     "alice {signer}",
+			principal: "alice",
+			want:      "alice",
+			line:      1,
+		},
+		{
+			name:      "other entry",
+			lines:     "bob {other}\nalice {signer}",
+			principal: "alice",
+			want:      "alice",
+			line:      2,
+		},
+		{
+			name:      "not listed",
+			lines:     "alice {signer}",
+			principal: "bob",
+			errs:      errNotPrincipal,
+		},
+		{
+			name:      "namespace not allowed",
+			lines:     `alice namespaces="file" {signer}`,
+			principal: "alice",
+			errs:      []error{allowedsigners.ErrNamespaceNotAllowed},
+		},
+		{
+			name:      "later line allows the namespace",
+			lines:     "alice namespaces=\"file\" {signer}\nalice {signer}",
+			principal: "alice",
+			want:      "alice",
+			line:      2,
+		},
+		{
+			name:      "wildcard principal",
+			lines:     "* {signer}",
+			principal: "carol",
+			want:      "carol",
+			line:      1,
+		},
+		{
+			name:      "principal with a blank",
+			lines:     `"al ice" {signer}`,
+			principal: "al ice",
+			want:      "al ice",
+			line:      1,
+		},
+		{
+			name:      "unknown signer",
+			lines:     "alice {signer}",
+			sig:       "other",
+			principal: "alice",
+			errs:      errNotPrincipal,
+		},
+		{
+			name:      "expired line",
+			lines:     `alice valid-before="20200101" {signer}`,
+			principal: "alice",
+			errs:      []error{allowedsigners.ErrOutsideValidity},
+		},
+		{
+			name:      "certificate",
+			lines:     "alice cert-authority {ca}",
+			sig:       "cert",
+			principal: "alice",
+			want:      "alice",
+			line:      1,
+		},
+		{
+			name:      "certificate, other principal",
+			lines:     "bob cert-authority {ca}",
+			sig:       "cert",
+			principal: "bob",
+			errs:      errNotPrincipal,
+		},
+		{
+			name:      "forged certificate",
+			lines:     "alice cert-authority {ca}",
+			sig:       "forged cert",
+			principal: "alice",
+			errs:      []error{ErrInvalidSignature, ErrInvalidCertificate},
+			notErrs:   errNotPrincipal,
+		},
+		{
+			name:      "non-canonical certificate",
+			stricter:  stricterNonCanonical,
+			lines:     "alice cert-authority {ca}",
+			sig:       "non-canonical",
+			principal: "alice",
+			errs:      []error{allowedsigners.ErrCertificateRejected, allowedsigners.ErrStricter},
+		},
+		{
+			name:      "tampered message",
+			lines:     "alice {signer}",
+			message:   []byte("tampered\n"),
+			principal: "alice",
+			errs:      []error{ErrInvalidSignature, ErrSignatureMismatch},
+		},
+		{
+			name:      "other namespace",
+			lines:     "alice {signer}",
+			sig:       "signer in file",
+			principal: "alice",
+			errs:      []error{ErrInvalidSignature, ErrNamespaceMismatch},
+			notErrs:   errNotPrincipal,
+		},
 		// ssh-keygen applies +01:00 to the bound, Authorize +02:00.
-		{name: "ambiguous validity", stricter: stricterAmbiguous, zone: "Europe/Amsterdam",
-			lines: `alice valid-before="202401151400" {signer}`, at: time.Date(2024, 1, 15, 12, 30, 0, 0, time.UTC),
-			principal: "alice", errs: []error{allowedsigners.ErrOutsideValidity, allowedsigners.ErrStricter}},
-		{name: "negated name", stricter: stricterPattern, lines: "!b@x,*@x {signer}", principal: "!b@x",
-			errs: []error{allowedsigners.ErrPrincipalNotFound, allowedsigners.ErrStricter}},
-		{name: "certificate principal starting with !", stricter: stricterPattern, lines: "* cert-authority {ca}",
-			sig: "cert bang", principal: "!alice",
-			errs: []error{allowedsigners.ErrPrincipalNotFound, allowedsigners.ErrStricter}},
-		{name: "critical option", stricter: stricterCritical, lines: "alice,bob cert-authority {ca}", sig: "cert critical",
-			principal: "alice", errs: []error{allowedsigners.ErrCertificateRejected, allowedsigners.ErrStricter}},
-		{name: "empty principal", stricter: stricterEmpty, lines: "* {signer}",
-			errs: []error{ErrMissingPrincipal}, notErrs: []error{ErrInvalidSignature}},
-		{name: "revoked", lines: "alice {signer}", revoked: "{signer}", principal: "alice", errs: []error{ErrRevoked}},
-		{name: "revoked, not listed", lines: "alice {signer}", sig: "other", revoked: "{other}", principal: "alice",
-			errs: []error{ErrRevoked}, notErrs: errNotPrincipal},
-		{name: "other key revoked", lines: "alice {signer}", revoked: "{other}", principal: "alice", want: "alice", line: 1},
-		{name: "certificate's key revoked", lines: "alice cert-authority {ca}", sig: "cert", revoked: "{signer}",
-			principal: "alice", errs: []error{ErrRevoked}},
+		{
+			name:      "ambiguous validity",
+			stricter:  stricterAmbiguous,
+			zone:      "Europe/Amsterdam",
+			lines:     `alice valid-before="202401151400" {signer}`,
+			at:        time.Date(2024, 1, 15, 12, 30, 0, 0, time.UTC),
+			principal: "alice",
+			errs:      []error{allowedsigners.ErrOutsideValidity, allowedsigners.ErrStricter},
+		},
+		{
+			name:      "negated name",
+			stricter:  stricterPattern,
+			lines:     "!b@x,*@x {signer}",
+			principal: "!b@x",
+			errs:      []error{allowedsigners.ErrPrincipalNotFound, allowedsigners.ErrStricter},
+		},
+		{
+			name:      "certificate principal starting with !",
+			stricter:  stricterPattern,
+			lines:     "* cert-authority {ca}",
+			sig:       "cert bang",
+			principal: "!alice",
+			errs:      []error{allowedsigners.ErrPrincipalNotFound, allowedsigners.ErrStricter},
+		},
+		{
+			name:      "critical option",
+			stricter:  stricterCritical,
+			lines:     "alice,bob cert-authority {ca}",
+			sig:       "cert critical",
+			principal: "alice",
+			errs:      []error{allowedsigners.ErrCertificateRejected, allowedsigners.ErrStricter},
+		},
+		{
+			name:     "empty principal",
+			stricter: stricterEmpty,
+			lines:    "* {signer}",
+			errs:     []error{ErrMissingPrincipal},
+			notErrs:  []error{ErrInvalidSignature},
+		},
+		{
+			name:      "revoked",
+			lines:     "alice {signer}",
+			revoked:   "{signer}",
+			principal: "alice",
+			errs:      []error{ErrRevoked},
+		},
+		{
+			name:      "revoked, not listed",
+			lines:     "alice {signer}",
+			sig:       "other",
+			revoked:   "{other}",
+			principal: "alice",
+			errs:      []error{ErrRevoked},
+			notErrs:   errNotPrincipal,
+		},
+		{
+			name:      "other key revoked",
+			lines:     "alice {signer}",
+			revoked:   "{other}",
+			principal: "alice",
+			want:      "alice",
+			line:      1,
+		},
+		{
+			name:      "certificate's key revoked",
+			lines:     "alice cert-authority {ca}",
+			sig:       "cert",
+			revoked:   "{signer}",
+			principal: "alice",
+			errs:      []error{ErrRevoked},
+		},
 	}
 }
 
@@ -286,70 +421,211 @@ func verifyAllowedCases() []verifyAllowedCase {
 // last principal it tried.
 func gitCases() []verifyAllowedCase {
 	return []verifyAllowedCase{
-		{name: "first principal", lines: "alice,bob {signer}", want: "alice", line: 1},
-		{name: "first matching line", lines: "bob {signer}\nalice {signer}", want: "bob", line: 1},
-		{name: "principals tried in order", lines: "!alice,bob {signer}", want: "bob", line: 1},
-		{name: "every principal fails", lines: "!alice,!bob {signer}", errs: errNotPrincipal},
-		{name: "first line's namespace not allowed", lines: "a@x namespaces=\"file\" {signer}\nb@x {signer}",
-			errs: []error{allowedsigners.ErrNamespaceNotAllowed}},
-		{name: "first line wins over namespace", lines: "alice namespaces=\"git\" {signer}\nbob {signer}",
-			want: "alice", line: 1},
-		{name: "wildcard principal", lines: "* {signer}", want: "*", line: 1},
-		{name: "principal with a blank", lines: `"al ice" {signer}`, want: "al ice", line: 1},
-		{name: "unknown signer", lines: "alice {signer}", sig: "other"},
+		{
+			name:  "first principal",
+			lines: "alice,bob {signer}",
+			want:  "alice",
+			line:  1,
+		},
+		{
+			name:  "first matching line",
+			lines: "bob {signer}\nalice {signer}",
+			want:  "bob",
+			line:  1,
+		},
+		{
+			name:  "principals tried in order",
+			lines: "!alice,bob {signer}",
+			want:  "bob",
+			line:  1,
+		},
+		{
+			name:  "every principal fails",
+			lines: "!alice,!bob {signer}",
+			errs:  errNotPrincipal,
+		},
+		{
+			name:  "first line's namespace not allowed",
+			lines: "a@x namespaces=\"file\" {signer}\nb@x {signer}",
+			errs:  []error{allowedsigners.ErrNamespaceNotAllowed},
+		},
+		{
+			name:  "first line wins over namespace",
+			lines: "alice namespaces=\"git\" {signer}\nbob {signer}",
+			want:  "alice",
+			line:  1,
+		},
+		{
+			name:  "wildcard principal",
+			lines: "* {signer}",
+			want:  "*",
+			line:  1,
+		},
+		{
+			name:  "principal with a blank",
+			lines: `"al ice" {signer}`,
+			want:  "al ice",
+			line:  1,
+		},
+		{
+			name:  "unknown signer",
+			lines: "alice {signer}",
+			sig:   "other",
+		},
 		{name: "empty first principal", lines: ",alice {signer}\nbob {signer}"},
 		{name: "expired line", lines: `alice valid-before="20200101" {signer}`},
-		{name: "certificate", lines: "alice cert-authority {ca}", sig: "cert", want: "alice", line: 1},
-		{name: "certificate, other principal", lines: "bob cert-authority {ca}", sig: "cert"},
-		{name: "empty first output line skipped", lines: "* cert-authority {ca}", sig: "cert newline", want: "b", line: 1},
-		{name: "only empty output lines", lines: "* cert-authority {ca}", sig: "cert blank"},
-		{name: "forged certificate", lines: "alice cert-authority {ca}", sig: "forged cert",
-			errs: []error{allowedsigners.ErrCertificateRejected}},
-		{name: "non-canonical certificate", stricter: stricterNonCanonical, lines: "alice cert-authority {ca}",
-			sig: "non-canonical", errs: []error{allowedsigners.ErrCertificateRejected}},
-		{name: "tampered message", lines: "alice {signer}", message: []byte("tampered\n"),
-			errs: []error{ErrInvalidSignature, ErrSignatureMismatch}},
-		{name: "unknown signer, tampered message", lines: "alice {signer}", sig: "other", message: []byte("tampered\n"),
-			errs: []error{ErrSignatureMismatch}},
-		{name: "other namespace", lines: "alice {signer}", sig: "signer in file",
-			errs: []error{ErrInvalidSignature, ErrNamespaceMismatch}},
-		{name: "ambiguous validity", stricter: stricterAmbiguous, zone: "Europe/Amsterdam",
-			lines: `alice valid-before="202406011400" {signer}`, at: time.Date(2024, 6, 1, 12, 30, 0, 0, time.UTC),
-			errs: []error{allowedsigners.ErrValidityAmbiguous}},
+		{
+			name:  "certificate",
+			lines: "alice cert-authority {ca}",
+			sig:   "cert",
+			want:  "alice",
+			line:  1,
+		},
+		{
+			name:  "certificate, other principal",
+			lines: "bob cert-authority {ca}",
+			sig:   "cert",
+		},
+		{
+			name:  "empty first output line skipped",
+			lines: "* cert-authority {ca}",
+			sig:   "cert newline",
+			want:  "b",
+			line:  1,
+		},
+		{
+			name:  "only empty output lines",
+			lines: "* cert-authority {ca}",
+			sig:   "cert blank",
+		},
+		{
+			name:  "forged certificate",
+			lines: "alice cert-authority {ca}",
+			sig:   "forged cert",
+			errs:  []error{allowedsigners.ErrCertificateRejected},
+		},
+		{
+			name:     "non-canonical certificate",
+			stricter: stricterNonCanonical,
+			lines:    "alice cert-authority {ca}",
+			sig:      "non-canonical",
+			errs:     []error{allowedsigners.ErrCertificateRejected},
+		},
+		{
+			name:    "tampered message",
+			lines:   "alice {signer}",
+			message: []byte("tampered\n"),
+			errs:    []error{ErrInvalidSignature, ErrSignatureMismatch},
+		},
+		{
+			name:    "unknown signer, tampered message",
+			lines:   "alice {signer}",
+			sig:     "other",
+			message: []byte("tampered\n"),
+			errs:    []error{ErrSignatureMismatch},
+		},
+		{
+			name:  "other namespace",
+			lines: "alice {signer}",
+			sig:   "signer in file",
+			errs:  []error{ErrInvalidSignature, ErrNamespaceMismatch},
+		},
+		{
+			name:     "ambiguous validity",
+			stricter: stricterAmbiguous,
+			zone:     "Europe/Amsterdam",
+			lines:    `alice valid-before="202406011400" {signer}`,
+			at:       time.Date(2024, 6, 1, 12, 30, 0, 0, time.UTC),
+			errs:     []error{allowedsigners.ErrValidityAmbiguous},
+		},
 		// Git gives ssh-keygen the commit time as wall-clock time without
 		// "Z". OpenSSH 10.5 and earlier read it at the standard offset:
 		// in summer, an hour after the commit. 10.6 reads it at the
 		// offset in force. The flow fails where the offset changes the
 		// result.
-		{name: "commit time read at another offset, no principal", stricter: stricterGitTime,
-			zone: "Europe/Amsterdam", at: time.Date(2024, 6, 1, 12, 30, 0, 0, time.UTC),
-			lines: `alice valid-before="202406011300Z" {signer}`, errs: []error{allowedsigners.ErrValidityAmbiguous}},
+		{
+			name:     "commit time read at another offset, no principal",
+			stricter: stricterGitTime,
+			zone:     "Europe/Amsterdam",
+			at:       time.Date(2024, 6, 1, 12, 30, 0, 0, time.UTC),
+			lines:    `alice valid-before="202406011300Z" {signer}`,
+			errs:     []error{allowedsigners.ErrValidityAmbiguous},
+		},
 		// Reading the time an hour late, ssh-keygen 10.5 and earlier
 		// refuse; 10.6 verifies alice.
-		{name: "commit time read at another offset, other line", stricter: stricterGitTime, varies: true,
-			zone:  "Europe/Amsterdam",
-			at:    time.Date(2024, 6, 1, 12, 30, 0, 0, time.UTC),
-			lines: "alice valid-before=\"202406011300Z\" {signer}\nbob namespaces=\"file\" {signer}",
-			errs:  []error{allowedsigners.ErrValidityAmbiguous}},
+		{
+			name:     "commit time read at another offset, other line",
+			stricter: stricterGitTime,
+			varies:   true,
+			zone:     "Europe/Amsterdam",
+			at:       time.Date(2024, 6, 1, 12, 30, 0, 0, time.UTC),
+			lines:    "alice valid-before=\"202406011300Z\" {signer}\nbob namespaces=\"file\" {signer}",
+			errs:     []error{allowedsigners.ErrValidityAmbiguous},
+		},
 		// A principal Authorize refuses only by a stricter rule stops the
 		// flow: Git may report it, so a later one must not be.
-		{name: "stricter refusal of a negated name, later principal allowed", stricter: stricterPattern,
-			lines: "!b@x,*@x {signer}", errs: []error{allowedsigners.ErrStricter}},
-		{name: "stricter refusal of a certificate principal, later principal allowed", stricter: stricterPattern,
-			lines: "* cert-authority {ca}", sig: "cert bang", errs: []error{allowedsigners.ErrStricter}},
-		{name: "stricter refusal of an ambiguous bound, later principal allowed", stricter: stricterAmbiguous,
-			zone: "Europe/Amsterdam", at: time.Date(2024, 1, 15, 12, 30, 0, 0, time.UTC),
-			lines: "alice,bob namespaces=\"file\" {signer}\nalice valid-before=\"202401151400\" {signer}\nbob {signer}",
-			errs:  []error{allowedsigners.ErrStricter}},
-		{name: "stricter refusal of a critical option, later principal allowed", stricter: stricterCritical,
-			lines: "alice,bob cert-authority {ca}", sig: "cert critical", errs: []error{allowedsigners.ErrStricter}},
-		{name: "refusal ssh-keygen shares, later principal allowed", lines: "!b@x,b@x,c@x {signer}", want: "c@x", line: 1},
-		{name: "revoked", lines: "alice {signer}", revoked: "{signer}", errs: []error{ErrRevoked}},
-		{name: "revoked, no principal", stricter: stricterRevoked, lines: "alice {signer}", sig: "other",
-			revoked: "{other}", errs: []error{ErrRevoked}},
-		{name: "other key revoked", lines: "alice {signer}", revoked: "{other}", want: "alice", line: 1},
-		{name: "certificate's key revoked", lines: "alice cert-authority {ca}", sig: "cert", revoked: "{signer}",
-			errs: []error{ErrRevoked}},
+		{
+			name:     "stricter refusal of a negated name, later principal allowed",
+			stricter: stricterPattern,
+			lines:    "!b@x,*@x {signer}",
+			errs:     []error{allowedsigners.ErrStricter},
+		},
+		{
+			name:     "stricter refusal of a certificate principal, later principal allowed",
+			stricter: stricterPattern,
+			lines:    "* cert-authority {ca}",
+			sig:      "cert bang",
+			errs:     []error{allowedsigners.ErrStricter},
+		},
+		{
+			name:     "stricter refusal of an ambiguous bound, later principal allowed",
+			stricter: stricterAmbiguous,
+			zone:     "Europe/Amsterdam",
+			at:       time.Date(2024, 1, 15, 12, 30, 0, 0, time.UTC),
+			lines:    "alice,bob namespaces=\"file\" {signer}\nalice valid-before=\"202401151400\" {signer}\nbob {signer}",
+			errs:     []error{allowedsigners.ErrStricter},
+		},
+		{
+			name:     "stricter refusal of a critical option, later principal allowed",
+			stricter: stricterCritical,
+			lines:    "alice,bob cert-authority {ca}",
+			sig:      "cert critical",
+			errs:     []error{allowedsigners.ErrStricter},
+		},
+		{
+			name:  "refusal ssh-keygen shares, later principal allowed",
+			lines: "!b@x,b@x,c@x {signer}",
+			want:  "c@x",
+			line:  1,
+		},
+		{
+			name:    "revoked",
+			lines:   "alice {signer}",
+			revoked: "{signer}",
+			errs:    []error{ErrRevoked},
+		},
+		{
+			name:     "revoked, no principal",
+			stricter: stricterRevoked,
+			lines:    "alice {signer}",
+			sig:      "other",
+			revoked:  "{other}",
+			errs:     []error{ErrRevoked},
+		},
+		{
+			name:    "other key revoked",
+			lines:   "alice {signer}",
+			revoked: "{other}",
+			want:    "alice",
+			line:    1,
+		},
+		{
+			name:    "certificate's key revoked",
+			lines:   "alice cert-authority {ca}",
+			sig:     "cert",
+			revoked: "{signer}",
+			errs:    []error{ErrRevoked},
+		},
 	}
 }
 
@@ -419,7 +695,8 @@ func TestVerifyAllowed_Calls(t *testing.T) {
 		o := opts
 		var got ssh.PublicKey
 		o.IsRevoked = func(k ssh.PublicKey) bool { got = k; return false }
-		o.AllowedSigners, err = allowedsigners.ParseAll(strings.NewReader(w.expand("alice cert-authority {ca}")), nil)
+		o.AllowedSigners, err = allowedsigners.ParseAll(
+			strings.NewReader(w.expand("alice cert-authority {ca}")), nil)
 		require.NoError(t, err)
 		_, err = VerifyAllowed(bytes.NewReader(allowedMessage), cs, o)
 		require.NoError(t, err)
@@ -434,7 +711,8 @@ func TestVerifyAllowed_Calls(t *testing.T) {
 	t.Run("zero time is now", func(t *testing.T) {
 		o := opts
 		o.Time = time.Time{}
-		o.AllowedSigners, err = allowedsigners.ParseAll(strings.NewReader(w.expand(`alice valid-before="20200101" {signer}`)), nil)
+		o.AllowedSigners, err = allowedsigners.ParseAll(
+			strings.NewReader(w.expand(`alice valid-before="20200101" {signer}`)), nil)
 		require.NoError(t, err)
 		_, err := VerifyAllowed(bytes.NewReader(allowedMessage), sig, o)
 		assert.ErrorIs(t, err, allowedsigners.ErrOutsideValidity)
@@ -446,19 +724,45 @@ func TestVerifyAllowed_Calls(t *testing.T) {
 			mutate func(s Signature) *Signature
 			err    error
 		}{
-			{"nil signature", func(Signature) *Signature { return nil }, ErrMalformedSignature},
-			{"unsupported hash algorithm", func(s Signature) *Signature { s.HashAlgorithm = "sha1"; return &s }, ErrUnsupportedHashAlgorithm},
-			{"unsupported signature version", func(s Signature) *Signature { s.Version = 2; return &s }, ErrUnsupportedSignatureVersion},
-			// ParseSignature refuses this format, so it is set by hand.
-			{"unsupported signature format", func(s Signature) *Signature {
-				s.Signature = &ssh.Signature{Format: ssh.KeyAlgoRSASHA256, Blob: s.Signature.Blob}
-				return &s
-			}, ErrUnsupportedSignatureFormat},
-			// ParseSignature refuses a DSA key, so it is set by hand.
-			{"unsupported key type", func(s Signature) *Signature {
-				s.PublicKey, s.Signature = dsa.PublicKey(), dsa.sign(nil)
-				return &s
-			}, ErrUnsupportedKeyType},
+			{
+				name:   "nil signature",
+				mutate: func(Signature) *Signature { return nil },
+				err:    ErrMalformedSignature,
+			},
+			{
+				name: "unsupported hash algorithm",
+				mutate: func(s Signature) *Signature {
+					s.HashAlgorithm = "sha1"
+					return &s
+				},
+				err: ErrUnsupportedHashAlgorithm,
+			},
+			{
+				name: "unsupported signature version",
+				mutate: func(s Signature) *Signature {
+					s.Version = 2
+					return &s
+				},
+				err: ErrUnsupportedSignatureVersion,
+			},
+			{
+				// ParseSignature refuses this format, so it is set by hand.
+				name: "unsupported signature format",
+				mutate: func(s Signature) *Signature {
+					s.Signature = &ssh.Signature{Format: ssh.KeyAlgoRSASHA256, Blob: s.Signature.Blob}
+					return &s
+				},
+				err: ErrUnsupportedSignatureFormat,
+			},
+			{
+				// ParseSignature refuses a DSA key, so it is set by hand.
+				name: "unsupported key type",
+				mutate: func(s Signature) *Signature {
+					s.PublicKey, s.Signature = dsa.PublicKey(), dsa.sign(nil)
+					return &s
+				},
+				err: ErrUnsupportedKeyType,
+			},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				_, err := VerifyAllowed(bytes.NewReader(allowedMessage), tt.mutate(*sig), opts)

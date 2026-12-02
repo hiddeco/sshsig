@@ -73,7 +73,9 @@ func newKeygen(t *testing.T, w *allowedWorld, c *verifyAllowedCase) *keygen {
 // verify reports whether "ssh-keygen -Y verify -I principal" accepts the
 // signature, with the -O verify-time option at.
 func (k *keygen) verify(principal, at string) bool {
-	args := append([]string{"-Y", "verify", "-n", "git", "-f", k.allowed, "-I", principal, "-s", k.sig, at}, k.revoked...)
+	args := append([]string{
+		"-Y", "verify", "-n", "git", "-f", k.allowed, "-I", principal, "-s", k.sig, at,
+	}, k.revoked...)
 	_, _, code := k.r.Run(k.c.msg(), args...)
 	return code == 0
 }

@@ -88,7 +88,12 @@ func certLine(t testing.TB, key ssh.PublicKey, ca ssh.Signer, flip bool) string 
 
 func certTypeLine(t testing.TB, key ssh.PublicKey, typ uint32) string {
 	t.Helper()
-	c := &ssh.Certificate{Key: key, CertType: typ, ValidPrincipals: []string{"a@x"}, ValidBefore: ssh.CertTimeInfinity}
+	c := &ssh.Certificate{
+		Key:             key,
+		CertType:        typ,
+		ValidPrincipals: []string{"a@x"},
+		ValidBefore:     ssh.CertTimeInfinity,
+	}
 	require.NoError(t, c.SignCert(rand.Reader, testSigner(t)))
 	return keyLine(c.Type(), c.Marshal())
 }
@@ -120,126 +125,413 @@ func parseCases(t testing.TB, key ssh.PublicKey) []parseCase {
 	long := strings.Repeat("a", 1023)
 
 	return []parseCase{
-		{name: "principals and comment", in: "a@x,b@x " + k + " my comment",
-			want: &Entry{Principals: []string{"a@x", "b@x"}, Comment: "my comment"}},
-		{name: "cert-authority and namespaces", in: `*@x cert-authority,namespaces="git,file" ` + k,
-			want: &Entry{Principals: []string{"*@x"}, CertAuthority: true, Namespaces: []string{"git", "file"}}},
+		{
+			name: "principals and comment",
+			in:   "a@x,b@x " + k + " my comment",
+			want: &Entry{Principals: []string{"a@x", "b@x"}, Comment: "my comment"},
+		},
+		{
+			name: "cert-authority and namespaces",
+			in:   `*@x cert-authority,namespaces="git,file" ` + k,
+			want: &Entry{
+				Principals:    []string{"*@x"},
+				CertAuthority: true,
+				Namespaces:    []string{"git", "file"},
+			},
+		},
 		// The blank is part of the pattern.
-		{name: "namespace blank kept", in: `a@x namespaces="git, file" ` + k,
-			want: &Entry{Principals: []string{"a@x"}, Namespaces: []string{"git", " file"}}},
-		{name: "namespace empty element skipped", in: `a@x namespaces="git,,file" ` + k,
-			want: &Entry{Principals: []string{"a@x"}, Namespaces: []string{"git", "file"}}},
-		{name: "namespace escaped quote", in: `a@x namespaces="fi\"le,a\b" ` + k,
-			want: &Entry{Principals: []string{"a@x"}, Namespaces: []string{`fi"le`, `a\b`}}},
-		{name: "namespace with blank inside quotes", in: "a@x namespaces=\"fi le\tx\" " + k,
-			want: &Entry{Principals: []string{"a@x"}, Namespaces: []string{"fi le\tx"}}},
-		{name: "validity", in: `a@x valid-after="20240101",valid-before="20241231235959Z" ` + k, opts: utc,
-			want: &Entry{Principals: []string{"a@x"},
+		{
+			name: "namespace blank kept",
+			in:   `a@x namespaces="git, file" ` + k,
+			want: &Entry{Principals: []string{"a@x"}, Namespaces: []string{"git", " file"}},
+		},
+		{
+			name: "namespace empty element skipped",
+			in:   `a@x namespaces="git,,file" ` + k,
+			want: &Entry{Principals: []string{"a@x"}, Namespaces: []string{"git", "file"}},
+		},
+		{
+			name: "namespace escaped quote",
+			in:   `a@x namespaces="fi\"le,a\b" ` + k,
+			want: &Entry{Principals: []string{"a@x"}, Namespaces: []string{`fi"le`, `a\b`}},
+		},
+		{
+			name: "namespace with blank inside quotes",
+			in:   "a@x namespaces=\"fi le\tx\" " + k,
+			want: &Entry{Principals: []string{"a@x"}, Namespaces: []string{"fi le\tx"}},
+		},
+		{
+			name: "validity",
+			in:   `a@x valid-after="20240101",valid-before="20241231235959Z" ` + k,
+			opts: utc,
+			want: &Entry{
+				Principals:  []string{"a@x"},
 				ValidAfter:  time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-				ValidBefore: time.Date(2024, 12, 31, 23, 59, 59, 0, time.UTC)}},
-		{name: "option names are case-insensitive", in: `a@x VALID-AFTER="20240101",Cert-Authority,NAMESPACES="file" ` + k, opts: utc,
-			want: &Entry{Principals: []string{"a@x"}, CertAuthority: true, Namespaces: []string{"file"},
-				ValidAfter: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)}},
-		{name: "leading comma skipped", in: `a@x ,namespaces="file" ` + k,
-			want: &Entry{Principals: []string{"a@x"}, Namespaces: []string{"file"}}},
-		{name: "empty option element skipped", in: `a@x namespaces="file",,cert-authority ` + k,
-			want: &Entry{Principals: []string{"a@x"}, CertAuthority: true, Namespaces: []string{"file"}}},
+				ValidBefore: time.Date(2024, 12, 31, 23, 59, 59, 0, time.UTC),
+			},
+		},
+		{
+			name: "option names are case-insensitive",
+			in:   `a@x VALID-AFTER="20240101",Cert-Authority,NAMESPACES="file" ` + k,
+			opts: utc,
+			want: &Entry{
+				Principals:    []string{"a@x"},
+				CertAuthority: true,
+				Namespaces:    []string{"file"},
+				ValidAfter:    time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
+			},
+		},
+		{
+			name: "leading comma skipped",
+			in:   `a@x ,namespaces="file" ` + k,
+			want: &Entry{Principals: []string{"a@x"}, Namespaces: []string{"file"}},
+		},
+		{
+			name: "empty option element skipped",
+			in:   `a@x namespaces="file",,cert-authority ` + k,
+			want: &Entry{
+				Principals:    []string{"a@x"},
+				CertAuthority: true,
+				Namespaces:    []string{"file"},
+			},
+		},
 		// An empty list is kept and allows no namespace.
-		{name: "empty namespaces", in: `a@x namespaces="" ` + k,
-			want: &Entry{Principals: []string{"a@x"}, Namespaces: []string{}}},
-		{name: "comma namespaces", in: `a@x namespaces="," ` + k,
-			want: &Entry{Principals: []string{"a@x"}, Namespaces: []string{}}},
-		{name: "repeated cert-authority", in: "a@x cert-authority,cert-authority " + k,
-			want: &Entry{Principals: []string{"a@x"}, CertAuthority: true}},
+		{
+			name: "empty namespaces",
+			in:   `a@x namespaces="" ` + k,
+			want: &Entry{Principals: []string{"a@x"}, Namespaces: []string{}},
+		},
+		{
+			name: "comma namespaces",
+			in:   `a@x namespaces="," ` + k,
+			want: &Entry{Principals: []string{"a@x"}, Namespaces: []string{}},
+		},
+		{
+			name: "repeated cert-authority",
+			in:   "a@x cert-authority,cert-authority " + k,
+			want: &Entry{Principals: []string{"a@x"}, CertAuthority: true},
+		},
 		// Principals as written, empty elements included.
-		{name: "principals as written", in: "al*,!alice,,bob, " + k,
-			want: &Entry{Principals: []string{"al*", "!alice", "", "bob", ""}}},
-		{name: "hash in principal", in: "ali#ce " + k,
-			want: &Entry{Principals: []string{"ali#ce"}}},
+		{
+			name: "principals as written",
+			in:   "al*,!alice,,bob, " + k,
+			want: &Entry{Principals: []string{"al*", "!alice", "", "bob", ""}},
+		},
+		{
+			name: "hash in principal",
+			in:   "ali#ce " + k,
+			want: &Entry{Principals: []string{"ali#ce"}},
+		},
 		// Quoted principals.
-		{name: "quoted principal", in: `"al ice,bob" ` + k,
-			want: &Entry{Principals: []string{"al ice", "bob"}}},
-		{name: "quote inside principal", in: `alice,"b,ob" ` + k,
-			want: &Entry{Principals: []string{"alice", "b", "ob"}}},
-		{name: "quoted principal keeps backslash", in: `"al\ice" ` + k,
-			want: &Entry{Principals: []string{`al\ice`}}},
-		{name: "options right after quoted principal", in: `"alice"namespaces="file" ` + k,
-			want: &Entry{Principals: []string{"alice"}, Namespaces: []string{"file"}}},
-		{name: "empty quoted principal", in: `"" ` + k,
-			want: &Entry{Principals: []string{""}}},
+		{
+			name: "quoted principal",
+			in:   `"al ice,bob" ` + k,
+			want: &Entry{Principals: []string{"al ice", "bob"}},
+		},
+		{
+			name: "quote inside principal",
+			in:   `alice,"b,ob" ` + k,
+			want: &Entry{Principals: []string{"alice", "b", "ob"}},
+		},
+		{
+			name: "quoted principal keeps backslash",
+			in:   `"al\ice" ` + k,
+			want: &Entry{Principals: []string{`al\ice`}},
+		},
+		{
+			name: "options right after quoted principal",
+			in:   `"alice"namespaces="file" ` + k,
+			want: &Entry{Principals: []string{"alice"}, Namespaces: []string{"file"}},
+		},
+		{
+			name: "empty quoted principal",
+			in:   `"" ` + k,
+			want: &Entry{Principals: []string{""}},
+		},
 		// Trailing comments.
-		{name: "trailing comment", in: "a@x " + k + " # trailing",
-			want: &Entry{Principals: []string{"a@x"}, Comment: "# trailing"}},
-		{name: "comment with tabs and CRs", in: "a@x " + k + " \t c \t d \r\r",
-			want: &Entry{Principals: []string{"a@x"}, Comment: "c \t d"}},
-		{name: "NUL ends the line", in: "a@x " + k + " c\x00rest",
-			want: &Entry{Principals: []string{"a@x"}, Comment: "c"}},
-		{name: "CR separates principal", in: "\ra@x\r" + k,
-			want: &Entry{Principals: []string{"a@x"}}},
-		{name: "CR in base64 skipped", in: "a@x ssh-ed25519 \r" + edBase64[:10] + "\r" + edBase64[10:],
-			want: &Entry{Principals: []string{"a@x"}}},
+		{
+			name: "trailing comment",
+			in:   "a@x " + k + " # trailing",
+			want: &Entry{Principals: []string{"a@x"}, Comment: "# trailing"},
+		},
+		{
+			name: "comment with tabs and CRs",
+			in:   "a@x " + k + " \t c \t d \r\r",
+			want: &Entry{Principals: []string{"a@x"}, Comment: "c \t d"},
+		},
+		{
+			name: "NUL ends the line",
+			in:   "a@x " + k + " c\x00rest",
+			want: &Entry{Principals: []string{"a@x"}, Comment: "c"},
+		},
+		{
+			name: "CR separates principal",
+			in:   "\ra@x\r" + k,
+			want: &Entry{Principals: []string{"a@x"}},
+		},
+		{
+			name: "CR in base64 skipped",
+			in:   "a@x ssh-ed25519 \r" + edBase64[:10] + "\r" + edBase64[10:],
+			want: &Entry{Principals: []string{"a@x"}},
+		},
 		// Patterns of 1023 bytes or more are kept as written.
-		{name: "long principal pattern", in: long + ",a@x " + k,
-			want: &Entry{Principals: []string{long, "a@x"}}},
-		{name: "long negated principal pattern", in: "a@x,!" + long + " " + k,
-			want: &Entry{Principals: []string{"a@x", "!" + long}}},
-		{name: "long namespace pattern", in: `a@x namespaces="file,` + long + `" ` + k,
-			want: &Entry{Principals: []string{"a@x"}, Namespaces: []string{"file", long}}},
-		{name: "certificate key", in: "a@x " + certLine(t, key, ca, false),
-			want: &Entry{Principals: []string{"a@x"}}},
+		{
+			name: "long principal pattern",
+			in:   long + ",a@x " + k,
+			want: &Entry{Principals: []string{long, "a@x"}},
+		},
+		{
+			name: "long negated principal pattern",
+			in:   "a@x,!" + long + " " + k,
+			want: &Entry{Principals: []string{"a@x", "!" + long}},
+		},
+		{
+			name: "long namespace pattern",
+			in:   `a@x namespaces="file,` + long + `" ` + k,
+			want: &Entry{Principals: []string{"a@x"}, Namespaces: []string{"file", long}},
+		},
+		{
+			name: "certificate key",
+			in:   "a@x " + certLine(t, key, ca, false),
+			want: &Entry{Principals: []string{"a@x"}},
+		},
 
 		// Refused lines: options and times.
-		{name: "unquoted valid-after", in: "a@x valid-after=20240101 " + k, err: ErrMalformedEntry},
-		{name: "unquoted namespaces", in: "a@x namespaces=git " + k, err: ErrMalformedEntry},
-		{name: "namespaces without value", in: "a@x namespaces= " + k, err: ErrMalformedEntry},
-		{name: "duplicate namespaces", in: `a@x namespaces="git",namespaces="file" ` + k, err: ErrMalformedEntry},
-		{name: "duplicate namespaces, other case", in: `a@x namespaces="git",NAMESPACES="file" ` + k, err: ErrMalformedEntry},
-		{name: "duplicate valid-after", in: `a@x valid-after="20250101",valid-after="20250102" ` + k, err: ErrMalformedEntry},
-		{name: "unterminated option quote", in: `a@x namespaces="git ` + k, err: ErrMalformedEntry},
-		{name: "escaped closing quote", in: `a@x namespaces="git\" ` + k, err: ErrMalformedEntry},
-		{name: "trailing comma", in: `a@x namespaces="file", ` + k, err: ErrMalformedEntry},
-		{name: "only commas", in: "a@x ,, " + k, err: ErrMalformedEntry},
-		{name: "hash in options", in: "a@x cert-authority#x " + k, err: ErrMalformedEntry},
-		{name: "hash as options", in: "a@x # " + k, err: ErrMalformedEntry},
-		{name: "hash before key", in: `a@x namespaces="file" # x ` + k, err: ErrMalformedEntry},
-		{name: "no blank before hash", in: "a@x " + k + "#c", err: ErrMalformedEntry},
-		{name: "text after value", in: `a@x namespaces="file"x ` + k, err: ErrUnknownOption},
-		{name: "quoted option", in: `a@x "namespaces=file" ` + k, err: ErrUnknownOption},
-		{name: "cert-authority with value", in: `a@x cert-authority="x" ` + k, err: ErrUnknownOption},
-		{name: "namespaces without equals", in: "a@x namespaces " + k, err: ErrUnknownOption},
-		{name: "CR after options", in: `a@x namespaces="file"` + "\r" + k, err: ErrMalformedEntry},
-		{name: "valid-before at epoch", in: `a@x valid-before="19700101Z" ` + k, err: ErrMalformedEntry},
-		{name: "valid-before year 1", in: `a@x valid-before="00010101Z" ` + k, err: ErrMalformedEntry},
-		{name: "bad time", in: `a@x valid-after="2024" ` + k, err: ErrMalformedEntry},
-		{name: "empty time", in: `a@x valid-before="" ` + k, err: ErrMalformedEntry},
-		{name: "valid-before equals valid-after", in: `a@x valid-after="20250101",valid-before="20250101" ` + k, err: ErrMalformedEntry},
-		{name: "valid-before before valid-after", in: `a@x valid-before="20250101",valid-after="20260101" ` + k, err: ErrMalformedEntry},
-		{name: "unknown option", in: "a@x foo " + k, err: ErrUnknownOption},
-		{name: "no-touch-required", in: "a@x no-touch-required " + k, err: ErrUnknownOption},
-		{name: "blank splits principals", in: "a@x, b@x " + k, err: ErrUnknownOption},
-		{name: "key type mismatch", in: "a@x ssh-rsa " + edBase64, err: ErrKeyTypeMismatch},
-		{name: "certificate blob as plain type", in: "a@x ssh-ed25519 " + strings.Fields(certLine(t, key, ca, false))[1], err: ErrKeyTypeMismatch},
+		{
+			name: "unquoted valid-after",
+			in:   "a@x valid-after=20240101 " + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "unquoted namespaces",
+			in:   "a@x namespaces=git " + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "namespaces without value",
+			in:   "a@x namespaces= " + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "duplicate namespaces",
+			in:   `a@x namespaces="git",namespaces="file" ` + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "duplicate namespaces, other case",
+			in:   `a@x namespaces="git",NAMESPACES="file" ` + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "duplicate valid-after",
+			in:   `a@x valid-after="20250101",valid-after="20250102" ` + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "unterminated option quote",
+			in:   `a@x namespaces="git ` + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "escaped closing quote",
+			in:   `a@x namespaces="git\" ` + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "trailing comma",
+			in:   `a@x namespaces="file", ` + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "only commas",
+			in:   "a@x ,, " + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "hash in options",
+			in:   "a@x cert-authority#x " + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "hash as options",
+			in:   "a@x # " + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "hash before key",
+			in:   `a@x namespaces="file" # x ` + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "no blank before hash",
+			in:   "a@x " + k + "#c",
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "text after value",
+			in:   `a@x namespaces="file"x ` + k,
+			err:  ErrUnknownOption,
+		},
+		{
+			name: "quoted option",
+			in:   `a@x "namespaces=file" ` + k,
+			err:  ErrUnknownOption,
+		},
+		{
+			name: "cert-authority with value",
+			in:   `a@x cert-authority="x" ` + k,
+			err:  ErrUnknownOption,
+		},
+		{
+			name: "namespaces without equals",
+			in:   "a@x namespaces " + k,
+			err:  ErrUnknownOption,
+		},
+		{
+			name: "CR after options",
+			in:   `a@x namespaces="file"` + "\r" + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "valid-before at epoch",
+			in:   `a@x valid-before="19700101Z" ` + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "valid-before year 1",
+			in:   `a@x valid-before="00010101Z" ` + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "bad time",
+			in:   `a@x valid-after="2024" ` + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "empty time",
+			in:   `a@x valid-before="" ` + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "valid-before equals valid-after",
+			in:   `a@x valid-after="20250101",valid-before="20250101" ` + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "valid-before before valid-after",
+			in:   `a@x valid-before="20250101",valid-after="20260101" ` + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "unknown option",
+			in:   "a@x foo " + k,
+			err:  ErrUnknownOption,
+		},
+		{
+			name: "no-touch-required",
+			in:   "a@x no-touch-required " + k,
+			err:  ErrUnknownOption,
+		},
+		{
+			name: "blank splits principals",
+			in:   "a@x, b@x " + k,
+			err:  ErrUnknownOption,
+		},
+		{
+			name: "key type mismatch",
+			in:   "a@x ssh-rsa " + edBase64,
+			err:  ErrKeyTypeMismatch,
+		},
+		{
+			name: "certificate blob as plain type",
+			in:   "a@x ssh-ed25519 " + strings.Fields(certLine(t, key, ca, false))[1],
+			err:  ErrKeyTypeMismatch,
+		},
 
 		// Malformed lines.
-		{name: "missing key", in: "a@x", err: ErrMalformedEntry},
-		{name: "missing key after options", in: "a@x cert-authority", err: ErrMalformedEntry},
-		{name: "bad base64", in: "a@x ssh-ed25519 !!!!", err: ErrMalformedEntry},
-		{name: "truncated blob", in: "a@x ssh-ed25519 AAAA", err: ErrMalformedEntry},
-		{name: "unknown key type", in: "a@x ssh-foo AAAA", err: ErrMalformedEntry},
-		{name: "NUL in principal", in: "a@x\x00 " + k, err: ErrMalformedEntry},
-		{name: "unterminated principal quote", in: `"a@x ` + k, err: ErrMalformedEntry},
-		{name: "quote opened mid principal", in: `a"@x ` + k, err: ErrMalformedEntry},
-		{name: "DSA key", in: "a@x ssh-dss " + base64.StdEncoding.EncodeToString(ssh.Marshal(struct {
-			Name       string
-			P, Q, G, Y *big.Int
-		}{"ssh-dss", big.NewInt(23), big.NewInt(11), big.NewInt(4), big.NewInt(8)})), err: ErrMalformedEntry},
-		{name: "RSA 1023-bit key", in: "a@x " + keyLine(ssh.KeyAlgoRSA, rsaBlob(1023)), err: ErrMalformedEntry},
-		{name: "RSA key with negative modulus", in: "a@x " + keyLine(ssh.KeyAlgoRSA, negativeRSABlob(2048)), err: ErrMalformedEntry},
-		{name: "cert-authority RSA key with negative modulus", in: "a@x cert-authority " + keyLine(ssh.KeyAlgoRSA, negativeRSABlob(2048)), err: ErrMalformedEntry},
-		{name: "certificate with bad CA signature", in: "a@x " + certLine(t, key, ca, true), err: ErrMalformedEntry},
-		{name: "certificate type 3", in: "a@x " + certTypeLine(t, key, 3), err: ErrMalformedEntry},
-		{name: "certificate of RSA 512-bit key", in: "a@x " + certLine(t, rsa512, ca, false), err: ErrMalformedEntry},
-		{name: "certificate from RSA 1023-bit CA", in: "a@x " + certLine(t, key, rsa1023CA, false), err: ErrMalformedEntry},
+		{
+			name: "missing key",
+			in:   "a@x",
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "missing key after options",
+			in:   "a@x cert-authority",
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "bad base64",
+			in:   "a@x ssh-ed25519 !!!!",
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "truncated blob",
+			in:   "a@x ssh-ed25519 AAAA",
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "unknown key type",
+			in:   "a@x ssh-foo AAAA",
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "NUL in principal",
+			in:   "a@x\x00 " + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "unterminated principal quote",
+			in:   `"a@x ` + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "quote opened mid principal",
+			in:   `a"@x ` + k,
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "DSA key",
+			in: "a@x ssh-dss " + base64.StdEncoding.EncodeToString(ssh.Marshal(struct {
+				Name       string
+				P, Q, G, Y *big.Int
+			}{"ssh-dss", big.NewInt(23), big.NewInt(11), big.NewInt(4), big.NewInt(8)})),
+			err: ErrMalformedEntry,
+		},
+		{
+			name: "RSA 1023-bit key",
+			in:   "a@x " + keyLine(ssh.KeyAlgoRSA, rsaBlob(1023)),
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "RSA key with negative modulus",
+			in:   "a@x " + keyLine(ssh.KeyAlgoRSA, negativeRSABlob(2048)),
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "cert-authority RSA key with negative modulus",
+			in:   "a@x cert-authority " + keyLine(ssh.KeyAlgoRSA, negativeRSABlob(2048)),
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "certificate with bad CA signature",
+			in:   "a@x " + certLine(t, key, ca, true),
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "certificate type 3",
+			in:   "a@x " + certTypeLine(t, key, 3),
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "certificate of RSA 512-bit key",
+			in:   "a@x " + certLine(t, rsa512, ca, false),
+			err:  ErrMalformedEntry,
+		},
+		{
+			name: "certificate from RSA 1023-bit CA",
+			in:   "a@x " + certLine(t, key, rsa1023CA, false),
+			err:  ErrMalformedEntry,
+		},
 	}
 }
 
@@ -274,8 +566,10 @@ func assertEntry(t *testing.T, want, e *Entry) {
 	assert.Equal(t, want.Principals, e.Principals)
 	assert.Equal(t, want.CertAuthority, e.CertAuthority)
 	assert.Equal(t, want.Namespaces, e.Namespaces)
-	assert.True(t, want.ValidAfter.Equal(e.ValidAfter), "ValidAfter %v, want %v", e.ValidAfter, want.ValidAfter)
-	assert.True(t, want.ValidBefore.Equal(e.ValidBefore), "ValidBefore %v, want %v", e.ValidBefore, want.ValidBefore)
+	assert.True(t, want.ValidAfter.Equal(e.ValidAfter),
+		"ValidAfter %v, want %v", e.ValidAfter, want.ValidAfter)
+	assert.True(t, want.ValidBefore.Equal(e.ValidBefore),
+		"ValidBefore %v, want %v", e.ValidBefore, want.ValidBefore)
 	assert.Equal(t, want.Comment, e.Comment)
 	assert.Zero(t, e.Line)
 }
@@ -415,7 +709,8 @@ func TestParseAll(t *testing.T) {
 		assert.Empty(t, l)
 	})
 	t.Run("options", func(t *testing.T) {
-		l, err := ParseAll(strings.NewReader(`a@x valid-after="202406011400" `+k), &ParseOptions{Location: time.UTC})
+		l, err := ParseAll(strings.NewReader(`a@x valid-after="202406011400" `+k),
+			&ParseOptions{Location: time.UTC})
 		require.NoError(t, err)
 		require.Len(t, l, 1)
 		assert.True(t, time.Date(2024, 6, 1, 14, 0, 0, 0, time.UTC).Equal(l[0].ValidAfter))

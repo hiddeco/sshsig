@@ -85,12 +85,17 @@ func TestSign(t *testing.T) {
 		got, err := sshsig.Unarmor(sshsig.Armor(sig))
 		assert.NoError(t, err)
 		assert.Equal(t, certSigner.PublicKey().Marshal(), got.PublicKey.Marshal())
-		assert.NoError(t, sshsig.Verify(bytes.NewReader(testMessage), got, certSigner.PublicKey(), sshsig.HashSHA512, "file"))
+		assert.NoError(t, sshsig.Verify(
+			bytes.NewReader(testMessage), got, certSigner.PublicKey(), sshsig.HashSHA512, "file"))
 
 		// A certificate signature only verifies against the certificate
 		// itself, not against the certified key or the CA.
-		assert.ErrorIs(t, sshsig.Verify(bytes.NewReader(testMessage), got, signer.PublicKey(), sshsig.HashSHA512, "file"), sshsig.ErrPublicKeyMismatch)
-		assert.ErrorIs(t, sshsig.Verify(bytes.NewReader(testMessage), got, ca.PublicKey(), sshsig.HashSHA512, "file"), sshsig.ErrPublicKeyMismatch)
+		assert.ErrorIs(t,
+			sshsig.Verify(bytes.NewReader(testMessage), got, signer.PublicKey(), sshsig.HashSHA512, "file"),
+			sshsig.ErrPublicKeyMismatch)
+		assert.ErrorIs(t,
+			sshsig.Verify(bytes.NewReader(testMessage), got, ca.PublicKey(), sshsig.HashSHA512, "file"),
+			sshsig.ErrPublicKeyMismatch)
 	})
 }
 
@@ -120,37 +125,52 @@ requires intent.`)
 		name     string
 		generate func() (crypto.PublicKey, crypto.Signer, error)
 	}{
-		{"ed25519", func() (crypto.PublicKey, crypto.Signer, error) {
-			return ed25519.GenerateKey(rand.Reader)
-		}},
-		{"ecdsa-p256", func() (crypto.PublicKey, crypto.Signer, error) {
-			pk, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-			if err != nil {
-				return nil, nil, err
-			}
-			return &pk.PublicKey, pk, nil
-		}},
-		{"ecdsa-p384", func() (crypto.PublicKey, crypto.Signer, error) {
-			pk, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
-			if err != nil {
-				return nil, nil, err
-			}
-			return &pk.PublicKey, pk, nil
-		}},
-		{"ecdsa-p521", func() (crypto.PublicKey, crypto.Signer, error) {
-			pk, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
-			if err != nil {
-				return nil, nil, err
-			}
-			return &pk.PublicKey, pk, nil
-		}},
-		{"rsa-1024", func() (crypto.PublicKey, crypto.Signer, error) {
-			pk, err := rsa.GenerateKey(rand.Reader, 1024)
-			if err != nil {
-				return nil, nil, err
-			}
-			return &pk.PublicKey, pk, nil
-		}},
+		{
+			name: "ed25519",
+			generate: func() (crypto.PublicKey, crypto.Signer, error) {
+				return ed25519.GenerateKey(rand.Reader)
+			},
+		},
+		{
+			name: "ecdsa-p256",
+			generate: func() (crypto.PublicKey, crypto.Signer, error) {
+				pk, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+				if err != nil {
+					return nil, nil, err
+				}
+				return &pk.PublicKey, pk, nil
+			},
+		},
+		{
+			name: "ecdsa-p384",
+			generate: func() (crypto.PublicKey, crypto.Signer, error) {
+				pk, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+				if err != nil {
+					return nil, nil, err
+				}
+				return &pk.PublicKey, pk, nil
+			},
+		},
+		{
+			name: "ecdsa-p521",
+			generate: func() (crypto.PublicKey, crypto.Signer, error) {
+				pk, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+				if err != nil {
+					return nil, nil, err
+				}
+				return &pk.PublicKey, pk, nil
+			},
+		},
+		{
+			name: "rsa-1024",
+			generate: func() (crypto.PublicKey, crypto.Signer, error) {
+				pk, err := rsa.GenerateKey(rand.Reader, 1024)
+				if err != nil {
+					return nil, nil, err
+				}
+				return &pk.PublicKey, pk, nil
+			},
+		},
 	}
 	// Each key, and the other key of each type, is generated once and
 	// shared by the hash algorithms: RSA keys are slow to generate.
@@ -201,7 +221,9 @@ requires intent.`)
 				assert.NotErrorIs(t, err, sshsig.ErrPublicKeyMismatch)
 
 				// Verify against other hash algorithm (should fail).
-				assert.ErrorIs(t, sshsig.Verify(bytes.NewReader(testMessage), sig, pub, oppositeAlgorithm(algo), testNamespace), sshsig.ErrHashAlgorithmMismatch)
+				assert.ErrorIs(t,
+					sshsig.Verify(bytes.NewReader(testMessage), sig, pub, oppositeAlgorithm(algo), testNamespace),
+					sshsig.ErrHashAlgorithmMismatch)
 
 				// Generate a second key to verify (and fail) with.
 				cOtherPub, _, err := others[i]()
@@ -210,11 +232,15 @@ requires intent.`)
 				assert.NoError(t, err)
 
 				// Verify against other key (should fail).
-				assert.ErrorIs(t, sshsig.Verify(bytes.NewReader(testMessage), sig, otherPub, algo, testNamespace), sshsig.ErrPublicKeyMismatch)
+				assert.ErrorIs(t,
+					sshsig.Verify(bytes.NewReader(testMessage), sig, otherPub, algo, testNamespace),
+					sshsig.ErrPublicKeyMismatch)
 
 				// Verify against other namespace (should fail).
 				otherNamespace := "faulty"
-				assert.ErrorIs(t, sshsig.Verify(bytes.NewReader(testMessage), sig, pub, algo, otherNamespace), sshsig.ErrNamespaceMismatch)
+				assert.ErrorIs(t,
+					sshsig.Verify(bytes.NewReader(testMessage), sig, pub, algo, otherNamespace),
+					sshsig.ErrNamespaceMismatch)
 			})
 		}
 	}
@@ -263,13 +289,19 @@ func TestSignVerify_TrailingSignatureData(t *testing.T) {
 		name     string
 		generate func() (crypto.Signer, error)
 	}{
-		{"ed25519", func() (crypto.Signer, error) {
-			_, pk, err := ed25519.GenerateKey(rand.Reader)
-			return pk, err
-		}},
-		{"ecdsa-p256", func() (crypto.Signer, error) {
-			return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-		}},
+		{
+			name: "ed25519",
+			generate: func() (crypto.Signer, error) {
+				_, pk, err := ed25519.GenerateKey(rand.Reader)
+				return pk, err
+			},
+		},
+		{
+			name: "ecdsa-p256",
+			generate: func() (crypto.Signer, error) {
+				return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+			},
+		},
 	}
 
 	for _, key := range keyTypes {
@@ -281,7 +313,8 @@ func TestSignVerify_TrailingSignatureData(t *testing.T) {
 
 			sig, err := sshsig.Sign(bytes.NewReader(testMessage), signer, sshsig.HashSHA512, "file")
 			assert.NoError(t, err)
-			assert.NoError(t, sshsig.Verify(bytes.NewReader(testMessage), sig, signer.PublicKey(), sshsig.HashSHA512, "file"))
+			assert.NoError(t, sshsig.Verify(
+				bytes.NewReader(testMessage), sig, signer.PublicKey(), sshsig.HashSHA512, "file"))
 
 			// Append junk to the signature field, which a key type without
 			// trailing signature data must reject.

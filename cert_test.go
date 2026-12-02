@@ -72,7 +72,9 @@ func reorderedExtensions(patch func(t testing.TB, x11, pty []byte) (old, new []b
 		key := newEd25519Key(t)
 		c := certTemplate(key.PublicKey())
 		c.Extensions = map[string]string{"permit-X11-forwarding": "", "permit-pty": ""}
-		old, new := patch(t, cat(str([]byte("permit-X11-forwarding")), u32(0)), cat(str([]byte("permit-pty")), u32(0)))
+		old, new := patch(t,
+			cat(str([]byte("permit-X11-forwarding")), u32(0)),
+			cat(str([]byte("permit-pty")), u32(0)))
 		// The extensions field is a string holding the extensions.
 		p := replaceOnce(t, str(old), str(new))
 		blob := certBlob(t, c, newEd25519Key(t), p, p)
@@ -125,31 +127,87 @@ func certCases() []certCase {
 
 	return []certCase{
 		// Not a certificate: no CA signature covers the encoding.
-		{"plain rsa key with non-minimal exponent", func(t testing.TB) *testKey {
-			return newRSAKey(t, 2048, e65537, ssh.KeyAlgoRSASHA512, []byte{0, 1, 0, 1})
-		}, nil},
-		{"rsa key with non-minimal exponent, signed as listed", patched(rsa, nonMinimalE, nonMinimalE), nil},
-		{"rsa key with non-minimal exponent, signed canonically", patched(rsa, nil, nonMinimalE), ErrInvalidCertificate},
-		{"rsa key listed canonically, signed with non-minimal exponent", patched(rsa, nonMinimalE, nil), ErrInvalidCertificate},
-		{"wrapped empty extension value, signed as listed", patched(ed, wrappedEmptyExtension, wrappedEmptyExtension), nil},
-		{"wrapped empty extension value, signed canonically", patched(ed, nil, wrappedEmptyExtension), ErrInvalidCertificate},
-		{"extension listed canonically, signed wrapped", patched(ed, wrappedEmptyExtension, nil), ErrInvalidCertificate},
-		{"rsa CA with non-minimal exponent, signed as listed", rsaCA(true), nil},
-		{"rsa CA with non-minimal exponent, signed canonically", rsaCA(false), ErrInvalidCertificate},
-		{"flipped CA signature", forged(func(_ testing.TB, b []byte) []byte { return flipLast(b) }), ErrInvalidCertificate},
-		{"key ID changed after signing", forged(func(t testing.TB, b []byte) []byte {
-			return replaceOnce(t, str([]byte("alice-cert")), str([]byte("Alice-cert")))(b)
-		}), ErrInvalidCertificate},
+		{
+			name: "plain rsa key with non-minimal exponent",
+			key: func(t testing.TB) *testKey {
+				return newRSAKey(t, 2048, e65537, ssh.KeyAlgoRSASHA512, []byte{0, 1, 0, 1})
+			},
+			err: nil,
+		},
+		{
+			name: "rsa key with non-minimal exponent, signed as listed",
+			key:  patched(rsa, nonMinimalE, nonMinimalE),
+			err:  nil,
+		},
+		{
+			name: "rsa key with non-minimal exponent, signed canonically",
+			key:  patched(rsa, nil, nonMinimalE),
+			err:  ErrInvalidCertificate,
+		},
+		{
+			name: "rsa key listed canonically, signed with non-minimal exponent",
+			key:  patched(rsa, nonMinimalE, nil),
+			err:  ErrInvalidCertificate,
+		},
+		{
+			name: "wrapped empty extension value, signed as listed",
+			key:  patched(ed, wrappedEmptyExtension, wrappedEmptyExtension),
+			err:  nil,
+		},
+		{
+			name: "wrapped empty extension value, signed canonically",
+			key:  patched(ed, nil, wrappedEmptyExtension),
+			err:  ErrInvalidCertificate,
+		},
+		{
+			name: "extension listed canonically, signed wrapped",
+			key:  patched(ed, wrappedEmptyExtension, nil),
+			err:  ErrInvalidCertificate,
+		},
+		{
+			name: "rsa CA with non-minimal exponent, signed as listed",
+			key:  rsaCA(true),
+			err:  nil,
+		},
+		{
+			name: "rsa CA with non-minimal exponent, signed canonically",
+			key:  rsaCA(false),
+			err:  ErrInvalidCertificate,
+		},
+		{
+			name: "flipped CA signature",
+			key:  forged(func(_ testing.TB, b []byte) []byte { return flipLast(b) }),
+			err:  ErrInvalidCertificate,
+		},
+		{
+			name: "key ID changed after signing",
+			key: forged(func(t testing.TB, b []byte) []byte {
+				return replaceOnce(t, str([]byte("alice-cert")), str([]byte("Alice-cert")))(b)
+			}),
+			err: ErrInvalidCertificate,
+		},
 		{name: "host certificate", key: certOfType(ssh.HostCert)},
-		{name: "certificate type 3", key: certOfType(3), err: ErrInvalidCertificate},
+		{
+			name: "certificate type 3",
+			key:  certOfType(3),
+			err:  ErrInvalidCertificate,
+		},
 		// x/crypto refuses to parse options out of lexical order, or
 		// repeated; ssh-keygen accepts them when the CA signed them so.
-		{name: "extensions out of lexical order, signed as listed", key: reorderedExtensions(func(_ testing.TB, x11, pty []byte) ([]byte, []byte) {
-			return cat(x11, pty), cat(pty, x11)
-		}), err: ErrMalformedSignature},
-		{name: "duplicate extension, signed as listed", key: reorderedExtensions(func(_ testing.TB, x11, pty []byte) ([]byte, []byte) {
-			return cat(x11, pty), cat(pty, pty)
-		}), err: ErrMalformedSignature},
+		{
+			name: "extensions out of lexical order, signed as listed",
+			key: reorderedExtensions(func(_ testing.TB, x11, pty []byte) ([]byte, []byte) {
+				return cat(x11, pty), cat(pty, x11)
+			}),
+			err: ErrMalformedSignature,
+		},
+		{
+			name: "duplicate extension, signed as listed",
+			key: reorderedExtensions(func(_ testing.TB, x11, pty []byte) ([]byte, []byte) {
+				return cat(x11, pty), cat(pty, pty)
+			}),
+			err: ErrMalformedSignature,
+		},
 	}
 }
 
