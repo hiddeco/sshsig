@@ -39,6 +39,10 @@
 //   - [Sign], [ParseSignature] and [Verify] reject namespaces containing a
 //     NUL byte, including a single trailing NUL byte, which ssh-keygen
 //     ignores.
+//   - The allowed signers parser rejects a "valid-after" or "valid-before"
+//     time at or before the Unix epoch, as ssh-keygen does, but
+//     ssh-keygen 10.6p2 on Linux accepts a "valid-before" in year 1 and
+//     verifies against the entry.
 //   - Allowed signers lookups reject a match when its validity depends on
 //     the UTC offset used to interpret a bound. ssh-keygen's offset for a
 //     bound without "Z" depends on its version and platform: OpenSSH 10.6

@@ -126,6 +126,9 @@ type parseParity struct {
 	// noVerify skips -Y verify, which cannot name the principal; -Y
 	// find-principals must still match the line.
 	noVerify bool
+	// varies marks a line Go refuses that ssh-keygen accepts or refuses,
+	// with reason, depending on its version and platform.
+	varies bool
 }
 
 // parseParities holds a parseParity for every parseCases case, by name.
@@ -159,30 +162,32 @@ var parseParities = map[string]parseParity{
 	// Patterns of 1023 bytes or more are kept as written; -Y verify then
 	// matches no principal, or no namespace, on the line, while
 	// find-principals selects it.
-	"long principal pattern":                       {reason: genericFailure},
-	"long negated principal pattern":               {reason: genericFailure},
-	"long namespace pattern":                       {reason: `not permitted for use in signature namespace "file"`},
-	"unquoted valid-after":                         {reason: "bad options: missing start quote"},
-	"unquoted namespaces":                          {reason: "bad options: missing start quote"},
-	"namespaces without value":                     {reason: "bad options: missing start quote"},
-	"duplicate namespaces":                         {reason: `bad options: multiple "namespaces" clauses`},
-	"duplicate namespaces, other case":             {reason: `bad options: multiple "namespaces" clauses`},
-	"duplicate valid-after":                        {reason: `bad options: multiple "valid-after" clauses`},
-	"unterminated option quote":                    {reason: "invalid options"},
-	"escaped closing quote":                        {reason: "invalid options"},
-	"trailing comma":                               {reason: "bad options: unexpected end-of-options"},
-	"only commas":                                  {reason: "bad options: unexpected end-of-options"},
-	"hash in options":                              {reason: "bad options: unknown key option"},
-	"hash as options":                              {reason: "bad options: unknown key option"},
-	"hash before key":                              {reason: "invalid key"},
-	"no blank before hash":                         {reason: "invalid key"},
-	"text after value":                             {reason: "bad options: unknown key option"},
-	"quoted option":                                {reason: "bad options: unknown key option"},
-	"cert-authority with value":                    {reason: "bad options: unknown key option"},
-	"namespaces without equals":                    {reason: "bad options: unknown key option"},
-	"CR after options":                             {reason: "invalid key"},
-	"valid-before at epoch":                        {reason: `bad options: invalid "valid-before" time`},
-	"valid-before year 1":                          {reason: `bad options: invalid "valid-before" time`},
+	"long principal pattern":           {reason: genericFailure},
+	"long negated principal pattern":   {reason: genericFailure},
+	"long namespace pattern":           {reason: `not permitted for use in signature namespace "file"`},
+	"unquoted valid-after":             {reason: "bad options: missing start quote"},
+	"unquoted namespaces":              {reason: "bad options: missing start quote"},
+	"namespaces without value":         {reason: "bad options: missing start quote"},
+	"duplicate namespaces":             {reason: `bad options: multiple "namespaces" clauses`},
+	"duplicate namespaces, other case": {reason: `bad options: multiple "namespaces" clauses`},
+	"duplicate valid-after":            {reason: `bad options: multiple "valid-after" clauses`},
+	"unterminated option quote":        {reason: "invalid options"},
+	"escaped closing quote":            {reason: "invalid options"},
+	"trailing comma":                   {reason: "bad options: unexpected end-of-options"},
+	"only commas":                      {reason: "bad options: unexpected end-of-options"},
+	"hash in options":                  {reason: "bad options: unknown key option"},
+	"hash as options":                  {reason: "bad options: unknown key option"},
+	"hash before key":                  {reason: "invalid key"},
+	"no blank before hash":             {reason: "invalid key"},
+	"text after value":                 {reason: "bad options: unknown key option"},
+	"quoted option":                    {reason: "bad options: unknown key option"},
+	"cert-authority with value":        {reason: "bad options: unknown key option"},
+	"namespaces without equals":        {reason: "bad options: unknown key option"},
+	"CR after options":                 {reason: "invalid key"},
+	"valid-before at epoch":            {reason: `bad options: invalid "valid-before" time`},
+	// ssh-keygen 10.6p2 on Linux accepts the line and verifies against
+	// it; 10.3p1 on Linux and 10.6 on macOS refuse it.
+	"valid-before year 1":                          {reason: `bad options: invalid "valid-before" time`, varies: true},
 	"bad time":                                     {reason: `bad options: invalid "valid-after" time`},
 	"empty time":                                   {reason: `bad options: invalid "valid-before" time`},
 	"valid-before equals valid-after":              {reason: `bad options: "valid-before" time is before "valid-after"`},
@@ -256,6 +261,12 @@ func TestParity_Parse(t *testing.T) {
 			out, code := w.verify(path, principal, sig, at)
 
 			switch {
+			case perr != nil && p.varies:
+				if refused {
+					assert.Contains(t, stderr, path+":1: "+p.reason, "Go: %v", perr)
+					assert.NotEqual(t, 0, code, "ssh-keygen refuses the line and verifies: %s", out)
+				}
+				t.Logf("ssh-keygen refuses the line: %v; -Y verify exit status %d: %s", refused, code, out)
 			case perr != nil:
 				require.NotEmpty(t, p.reason, "Go refuses the line: %v", perr)
 				assert.Contains(t, stderr, path+":1: "+p.reason, "Go: %v", perr)
@@ -311,12 +322,16 @@ func fileParities() []fileParity {
 				return "a@x bogus " + signer(w) + "\nb@x\n# c\na@x " + signer(w) + "\n"
 			},
 		},
-		// Every TestParse line in one file, for other's key.
+		// Every TestParse line in one file, for other's key, except those
+		// whose verdict varies by build, which TestParity_Parse checks.
 		{
 			name: "every TestParse line",
 			content: func(w *parityWorld) string {
 				var b strings.Builder
 				for _, c := range parseCases(w.t, w.other) {
+					if parseParities[c.name].varies {
+						continue
+					}
 					b.WriteString(c.in + "\n")
 				}
 				return b.String()
