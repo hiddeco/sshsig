@@ -270,19 +270,25 @@ func TestKeyTypes(t *testing.T) {
 			t.Parallel()
 			key := c.key(t)
 			assertVerdict(t, verifyBlob(signatureBlob(key, "file", message), "file", message), c.err)
-			if c.err != ErrUnsupportedKeyType {
+			if c.err != ErrUnsupportedKeyType && c.err != ErrMalformedSignature {
 				return
 			}
 
-			// Refused on its type also when x/crypto would not parse it,
-			// or the Signature is built by hand, and for signing.
+			// Refused for the key also when the Signature is built by
+			// hand, and for signing; on its type also when x/crypto would
+			// not parse it.
 			sig := &Signature{Version: sigVersion, PublicKey: key.PublicKey(), Namespace: "file",
 				HashAlgorithm: HashSHA512, Signature: key.sign(nil)}
+			other := ErrMalformedSignature
+			if c.err == ErrMalformedSignature {
+				other = ErrUnsupportedKeyType
+			}
 			err := Verify(unreadable{t}, sig, sig.PublicKey, HashSHA512, "file")
-			assert.ErrorIs(t, err, ErrUnsupportedKeyType)
-			assert.NotErrorIs(t, err, ErrMalformedSignature)
+			assert.ErrorIs(t, err, c.err)
+			assert.NotErrorIs(t, err, other)
 			got, err := Sign(unreadable{t}, key, HashSHA512, "file")
-			assert.ErrorIs(t, err, ErrUnsupportedKeyType)
+			assert.ErrorIs(t, err, c.err)
+			assert.NotErrorIs(t, err, other)
 			assert.Nil(t, got)
 		})
 	}

@@ -199,23 +199,38 @@ func ParseSignature(b []byte) (*Signature, error) {
 // The purpose of the namespace value is to specify an unambiguous interpretation
 // domain for the signature, e.g. file signing. This prevents cross-protocol
 // attacks caused by signatures intended for one domain being accepted
-// in another. The namespace must not be empty, or [ErrMissingNamespace] will
-// be returned, and must not contain a NUL byte, or an error wrapping
-// [ErrInvalidNamespace] will be returned.
+// in another. The namespace must not be empty or contain a NUL byte.
 //
 // When the signer is an RSA key or an RSA certificate, the signature algorithm
 // is "rsa-sha2-256" for [HashSHA256] and "rsa-sha2-512" for [HashSHA512],
 // as OpenSSH does. The signer must then implement [ssh.AlgorithmSigner], or
 // an error is returned.
 //
-// Sign returns an error wrapping [ErrUnsupportedSignatureFormat] if the
-// signer returns a signature with an algorithm the protocol does not allow
-// for the key, e.g. an SSH agent signing with "ssh-rsa", and an error
-// wrapping [ErrMalformedSignature] if the signature has trailing data.
+// Sign returns an error wrapping:
+//   - [ErrMissingNamespace] if namespace is empty.
+//   - [ErrInvalidNamespace] if namespace contains a NUL byte.
+//   - [ErrUnsupportedHashAlgorithm] or [ErrUnavailableHashAlgorithm] if h
+//     cannot be used.
+//   - [ErrUnsupportedKeyType] if the signer's key, or the key or
+//     certificate authority of a certificate, is of a type or size [Verify]
+//     refuses, such as DSA, ML-DSA or RSA under 1024 bits, or is a hybrid
+//     ML-DSA-44 and Ed25519 key where these keys are not supported (see the
+//     package documentation). A certificate that [golang.org/x/crypto/ssh]
+//     cannot parse, such as one from a DSA certificate authority, or from
+//     an ML-DSA one before Go 1.27, is reported as [ErrMalformedSignature]
+//     instead.
+//   - [ErrMalformedSignature] if the signer has no key, if its key cannot
+//     be encoded or parsed, such as an [*ssh.Certificate] without a CA key
+//     or an RSA key over 16384 bits, or is an RSA key with a negative
+//     modulus, or if the signer returns a signature with trailing data or
+//     a security key signature without exactly its flags and counter.
+//   - [ErrUnsupportedSignatureFormat] if the signer returns a signature with
+//     an algorithm the protocol does not allow for the key, e.g. an SSH
+//     agent signing with "ssh-rsa".
 //
-// Sign returns an error wrapping [ErrUnsupportedKeyType] for keys [Verify]
-// refuses on their type or size, such as DSA and ML-DSA keys, and
-// certificates of them.
+// Any other error is returned by the signer or while reading m, or reports
+// a signer that returns no signature or, for an RSA key, does not
+// implement ssh.AlgorithmSigner.
 //
 // The returned [Signature] holds the signature over the hash of the message and
 // the metadata needed to verify it, but not the message itself.

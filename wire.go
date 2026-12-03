@@ -17,7 +17,9 @@ var (
 	// ErrMalformedSignature is returned when a [Signature] is incomplete, or
 	// its encoding is invalid, e.g. trailing data after the signature. It is
 	// also returned, together with [ErrInvalidMagicPreamble], when the magic
-	// preamble is not "SSHSIG".
+	// preamble is not "SSHSIG". [Sign] returns it for a signer whose public
+	// key is missing, cannot be encoded or parsed, or is an RSA key with a
+	// negative modulus.
 	ErrMalformedSignature = errors.New("malformed signature")
 )
 
