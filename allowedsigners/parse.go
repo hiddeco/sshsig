@@ -69,7 +69,7 @@ type ParseError struct {
 	Line int
 	// Text is the line, without its line ending, truncated to 256 bytes.
 	Text string
-	// Err is the reason the line was refused. It wraps ErrMalformedEntry.
+	// Err is the reason the line was refused. It wraps [ErrMalformedEntry].
 	Err error
 }
 

@@ -22,7 +22,7 @@ var keyListBase64 = base64.StdEncoding.Strict()
 //
 // An invalid or unsupported entry rejects the whole list with an error
 // wrapping [ErrMalformed] or [ErrUnsupported] and identifying the line.
-// A line holding an RSA key with an exponent golang.org/x/crypto/ssh
+// A line holding an RSA key with an exponent [golang.org/x/crypto/ssh]
 // cannot parse (under 3, even, or over 24 bits) is skipped instead, as
 // ssh-keygen loads it: [KRL.IsRevoked] reports such a key, and any
 // certificate of it, as revoked.

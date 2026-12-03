@@ -29,14 +29,14 @@ var (
 	// ErrCertificateRejected is returned when a certificate fails a
 	// check of its own: its type, critical options or CA signature.
 	ErrCertificateRejected = errors.New("allowedsigners: certificate rejected")
-	// ErrValidityAmbiguous is returned by List.FindPrincipals when which
+	// ErrValidityAmbiguous is returned by [List.FindPrincipals] when which
 	// entry “ssh-keygen -Y find-principals” selects cannot be determined:
 	// the first entry matching the key has a bound written without "Z",
 	// and whether the time is inside it depends on the UTC offset
 	// ssh-keygen applies, so ssh-keygen may print its principals or skip
-	// it. See ParseOptions.Location.
+	// it. See [ParseOptions.Location].
 	ErrValidityAmbiguous = errors.New("allowedsigners: validity depends on the time zone offset")
-	// ErrStricter is wrapped by an error of List.Authorize, in addition
+	// ErrStricter is wrapped by an error of [List.Authorize], in addition
 	// to the reason, when Authorize refused for a reason
 	// “ssh-keygen -Y verify” may not share: an entry that ssh-keygen may
 	// accept for the key, principal and namespace was refused only by one
@@ -418,7 +418,7 @@ func keygenMatchList(list []string, name string) bool {
 
 // checkedEntryKey reports whether the key of e, which a caller may have
 // built, is not a certificate [keyalgo.CheckCertificate] refuses, which
-// golang.org/x/crypto/ssh may not marshal.
+// [golang.org/x/crypto/ssh] may not marshal.
 func checkedEntryKey(e *Entry) bool {
 	cert, ok := e.Key.(*ssh.Certificate)
 	return !ok || keyalgo.CheckCertificate(cert) == nil

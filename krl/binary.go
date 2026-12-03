@@ -47,7 +47,7 @@ const (
 // extensions, and signature sections are unsupported.
 //
 // A certificate section whose CA key is an RSA key with an exponent
-// golang.org/x/crypto/ssh cannot parse (under 3, even, or over 24 bits) is
+// [golang.org/x/crypto/ssh] cannot parse (under 3, even, or over 24 bits) is
 // checked like any other but has no effect, as [KRL.IsRevoked] reports
 // every certificate from such a CA as revoked. ssh-keygen loads such a
 // section.
@@ -303,7 +303,7 @@ func checkRSAModulus(modulus *big.Int, minBits int, role string) error {
 }
 
 // unparsedRSA reports whether blob is an RSA public key that ssh-keygen
-// loads but golang.org/x/crypto/ssh does not parse, because its exponent
+// loads but [golang.org/x/crypto/ssh] does not parse, because its exponent
 // is under 3, even, or over 24 bits. ssh-keygen loads any exponent that
 // is not negative. unparsedRSA returns the modulus, which the caller
 // checks as for any RSA key.

@@ -13,25 +13,25 @@ import (
 )
 
 var (
-	// ErrPublicKeyMismatch is returned by Verify if the public key used to
+	// ErrPublicKeyMismatch is returned by [Verify] if the public key used to
 	// verify the signature is nil, or does not match the public key in the
 	// signature.
 	ErrPublicKeyMismatch = errors.New("public key does not match")
 
-	// ErrNamespaceMismatch is returned by Verify if the namespace in the signature
-	// does not match the namespace used to verify the signature.
+	// ErrNamespaceMismatch is returned by [Verify] if the namespace in the
+	// signature does not match the namespace used to verify the signature.
 	ErrNamespaceMismatch = errors.New("namespace does not match")
 
-	// ErrHashAlgorithmMismatch is returned by Verify if the hash algorithm in
+	// ErrHashAlgorithmMismatch is returned by [Verify] if the hash algorithm in
 	// the signature does not match the hash algorithm used to verify the
 	// signature.
 	ErrHashAlgorithmMismatch = errors.New("hash algorithm does not match")
 
-	// ErrSignatureMismatch is returned by Verify if the signature is not a
+	// ErrSignatureMismatch is returned by [Verify] if the signature is not a
 	// valid signature of the message.
 	ErrSignatureMismatch = errors.New("signature does not match")
 
-	// ErrInvalidCertificate is returned by Verify if the public key of the
+	// ErrInvalidCertificate is returned by [Verify] if the public key of the
 	// signature is a certificate whose signature by its certificate
 	// authority does not verify, or whose type is neither a user nor a host
 	// certificate.

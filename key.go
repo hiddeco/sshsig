@@ -22,8 +22,8 @@ var (
 	// P-384, P-521) and RSA keys of 1024 bits or more, their security key
 	// types and their certificates; it refuses DSA, which is limited to
 	// SHA-1, and ML-DSA. For hybrid ML-DSA-44 and Ed25519 keys, see the
-	// package documentation. A key that golang.org/x/crypto/ssh does not
-	// parse is reported as ErrMalformedSignature instead: an RSA key over
+	// package documentation. A key that [golang.org/x/crypto/ssh] does not
+	// parse is reported as [ErrMalformedSignature] instead: an RSA key over
 	// 16384 bits, a certificate from a DSA certificate authority, one from
 	// an ML-DSA certificate authority before Go 1.27, and one from a
 	// hybrid certificate authority where hybrid keys are not supported.
@@ -83,7 +83,7 @@ func checkSignatureForType(keyType string, sig *ssh.Signature) error {
 
 // checkKeyType returns an error wrapping [ErrUnsupportedKeyType] if b, a
 // public key in wire format, is of a type this package does not support. It
-// looks at the name of the type only, as golang.org/x/crypto/ssh does not
+// looks at the name of the type only, as [golang.org/x/crypto/ssh] does not
 // parse such keys, or, for ML-DSA, only from Go 1.27.
 func checkKeyType(b []byte) error {
 	var key struct {
@@ -165,7 +165,7 @@ func plainKeyType(pub ssh.PublicKey) (string, error) {
 //
 //   - A certificate of a hybrid ML-DSA-44 and Ed25519 key
 //     ("ssh-mldsa44-ed25519-cert"), such as the public key of a [Signature]
-//     or an allowed signers entry, which golang.org/x/crypto/ssh cannot
+//     or an allowed signers entry, which [golang.org/x/crypto/ssh] cannot
 //     represent as an *ssh.Certificate. CertificateOf returns a copy of its
 //     fields, whose Key is the hybrid key. Read its fields only: its
 //     Type, Marshal and SignCert methods panic, as golang.org/x/crypto/ssh
