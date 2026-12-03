@@ -1,5 +1,7 @@
-// Package sshcert holds checks on OpenSSH certificates that
-// [ssh.ParsePublicKey] does not make when it parses one.
+// Package sshcert checks, parses and encodes OpenSSH certificates where
+// [ssh.ParsePublicKey] and [ssh.Certificate.Marshal] fall short: it
+// verifies CA signatures over the encoding the CA signed, and handles
+// certificates of and from hybrid ML-DSA-44 and Ed25519 keys.
 package sshcert
 
 import (

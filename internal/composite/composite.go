@@ -11,7 +11,14 @@
 // [draft-ietf-sshm-composite-sigs]: https://datatracker.ietf.org/doc/draft-ietf-sshm-composite-sigs/
 package composite
 
-// KeyAlgoMLDSA44Ed25519 is the public key and signature algorithm that
-// pairs ML-DSA-44 with Ed25519. Its certificate type,
-// "ssh-mldsa44-ed25519-cert", is not supported.
-const KeyAlgoMLDSA44Ed25519 = "ssh-mldsa44-ed25519"
+const (
+	// KeyAlgoMLDSA44Ed25519 is the public key and signature algorithm
+	// that pairs ML-DSA-44 with Ed25519.
+	KeyAlgoMLDSA44Ed25519 = "ssh-mldsa44-ed25519"
+	// CertAlgoMLDSA44Ed25519 is the certificate type of
+	// KeyAlgoMLDSA44Ed25519 keys: the certificate format of
+	// PROTOCOL.certkeys under this name, with the key encoded as in
+	// draft-ietf-sshm-composite-sigs. golang.org/x/crypto/ssh parses
+	// none; package sshcert parses and encodes them.
+	CertAlgoMLDSA44Ed25519 = "ssh-mldsa44-ed25519-cert"
+)

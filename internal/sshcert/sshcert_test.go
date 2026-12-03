@@ -122,3 +122,58 @@ func TestVerifySignature(t *testing.T) {
 		assert.Error(t, VerifySignature(&c2, blob))
 	})
 }
+
+// rawKey is a public key with an arbitrary type and wire encoding.
+type rawKey struct {
+	typ  string
+	blob []byte
+}
+
+func (k rawKey) Type() string                      { return k.typ }
+func (k rawKey) Marshal() []byte                   { return k.blob }
+func (rawKey) Verify([]byte, *ssh.Signature) error { return nil }
+
+// TestMarshalRefuses checks that Marshal returns an error, where
+// Certificate.Marshal panics, for certificates a caller builds that cannot
+// be encoded.
+func TestMarshalRefuses(t *testing.T) {
+	ca := parse(t, certBlob(t, false, false)).SignatureKey
+	for _, tt := range []struct {
+		name string
+		cert *ssh.Certificate
+	}{
+		{
+			name: "nil certificate",
+			cert: nil,
+		},
+		{
+			name: "no key",
+			cert: &ssh.Certificate{SignatureKey: ca},
+		},
+		{
+			name: "no CA key",
+			cert: &ssh.Certificate{Key: ca},
+		},
+		{
+			name: "key without a certificate type",
+			cert: &ssh.Certificate{Key: rawKey{"unknown", str([]byte("unknown"))}, SignatureKey: ca},
+		},
+		{
+			name: "hybrid key that is not in wire format",
+			cert: &ssh.Certificate{Key: rawKey{"ssh-mldsa44-ed25519", []byte{0}}, SignatureKey: ca},
+		},
+		{
+			name: "hybrid key reporting another type",
+			cert: &ssh.Certificate{Key: rawKey{ssh.KeyAlgoED25519, append(str([]byte("ssh-mldsa44-ed25519")), str(make([]byte, 1344))...)}, SignatureKey: ca},
+		},
+		{
+			name: "key of another type claiming to be a hybrid key",
+			cert: &ssh.Certificate{Key: rawKey{"ssh-mldsa44-ed25519", ca.Marshal()}, SignatureKey: ca},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Marshal(tt.cert)
+			assert.Error(t, err)
+		})
+	}
+}

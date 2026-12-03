@@ -104,6 +104,10 @@ func (k *publicKey) Verify(data []byte, sig *ssh.Signature) error {
 	if sig.Format != KeyAlgoMLDSA44Ed25519 {
 		return fmt.Errorf("signature type %q for key type %q", sig.Format, KeyAlgoMLDSA44Ed25519)
 	}
+	if len(sig.Rest) > 0 {
+		// Only security keys append fields to the signature.
+		return fmt.Errorf("%d trailing bytes after %q signature", len(sig.Rest), sig.Format)
+	}
 	if len(sig.Blob) != signatureSize {
 		return fmt.Errorf("%q signature of %d bytes: expected %d", sig.Format, len(sig.Blob), signatureSize)
 	}
