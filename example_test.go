@@ -2,11 +2,17 @@ package sshsig_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"net"
+	"os"
+	"strings"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
 
 	"github.com/hiddeco/sshsig"
+	"github.com/hiddeco/sshsig/allowedsigners"
 )
 
 // The key the examples sign and verify with.
@@ -82,4 +88,88 @@ BnAL0w==
 		panic(err)
 	}
 	// Output:
+}
+
+// This example signs with a key held by an SSH agent, such as one added
+// with “ssh-add”. An agent is also how to sign with a hybrid ML-DSA-44 and
+// Ed25519 key, or a certificate of one, as [golang.org/x/crypto/ssh]
+// cannot load its private key.
+func ExampleSign_agent() {
+	conn, err := net.Dial("unix", os.Getenv("SSH_AUTH_SOCK"))
+	if err != nil {
+		panic(err)
+	}
+	defer conn.Close()
+	signers, err := agent.NewClient(conn).Signers()
+	if err != nil {
+		panic(err)
+	}
+	if len(signers) == 0 {
+		panic("the agent holds no keys")
+	}
+
+	// Sign with the first key the agent lists, which may be a certificate.
+	message := []byte("Hello world!")
+	sig, err := sshsig.Sign(bytes.NewReader(message), signers[0], sshsig.HashSHA512, "file")
+	switch {
+	case errors.Is(err, sshsig.ErrUnsupportedKeyType):
+		// For example a hybrid key before Go 1.27.
+		panic(fmt.Sprintf("cannot sign with a %s key: %v", signers[0].PublicKey().Type(), err))
+	case err != nil:
+		panic(err)
+	}
+	fmt.Printf("%s", sshsig.Armor(sig))
+}
+
+// This example verifies a signed release against an allowed signers file,
+// which lists who may sign, and for what.
+func ExampleVerifyAllowed() {
+	// Only release@example.com may sign, and only files.
+	allowed, err := allowedsigners.ParseAll(strings.NewReader(
+		`release@example.com namespaces="file" `+ecdsaPublicKey+"\n"), nil)
+	if err != nil {
+		panic(err)
+	}
+
+	// Sign the release. In practice the signature comes from a file next to
+	// it, read with sshsig.Unarmor.
+	signer, err := ssh.ParsePrivateKey([]byte(ecdsaPrivateKey))
+	if err != nil {
+		panic(err)
+	}
+	release := []byte("release v1.2.3\n")
+	sign := func(namespace string) *sshsig.Signature {
+		sig, err := sshsig.Sign(bytes.NewReader(release), signer, sshsig.HashSHA512, namespace)
+		if err != nil {
+			panic(err)
+		}
+		return sig
+	}
+
+	// The principal the signature must be for, and the namespace, are the
+	// verifier's choice: take neither from the signature.
+	verify := func(sig *sshsig.Signature, principal string) {
+		res, err := sshsig.VerifyAllowed(bytes.NewReader(release), sig, sshsig.VerifyOptions{
+			AllowedSigners: allowed,
+			Principal:      principal,
+			Namespace:      "file",
+		})
+		switch {
+		case errors.Is(err, allowedsigners.ErrPrincipalNotFound):
+			fmt.Printf("%s: not an allowed signer\n", principal)
+		case errors.Is(err, sshsig.ErrNamespaceMismatch):
+			fmt.Printf("%s: signed for %q, not \"file\"\n", principal, sig.Namespace)
+		case err != nil:
+			fmt.Printf("%s: refused: %v\n", principal, err)
+		default:
+			fmt.Printf("%s: good signature (line %d)\n", res.Principal, res.Entry.Line)
+		}
+	}
+	verify(sign("file"), "release@example.com")
+	verify(sign("file"), "admin@example.com")
+	verify(sign("git"), "release@example.com")
+	// Output:
+	// release@example.com: good signature (line 1)
+	// admin@example.com: not an allowed signer
+	// release@example.com: signed for "git", not "file"
 }

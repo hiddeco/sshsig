@@ -12,18 +12,18 @@ import (
 )
 
 var (
-	// ErrMissingPrincipal is returned by VerifyAllowed if the principal
+	// ErrMissingPrincipal is returned by [VerifyAllowed] if the principal
 	// value is missing. “ssh-keygen -Y verify -I ""” may match the empty
 	// principal, with "*" or an empty element that is not last in a
 	// line's principals; VerifyAllowed refuses it instead.
 	ErrMissingPrincipal = errors.New("missing principal")
 
-	// ErrInvalidSignature is returned by VerifyAllowed if the signature
-	// itself does not verify. The error also wraps the reason Verify
-	// gave, such as ErrSignatureMismatch or ErrInvalidCertificate.
+	// ErrInvalidSignature is returned by [VerifyAllowed] if the signature
+	// itself does not verify. The error also wraps the reason [Verify]
+	// gave, such as [ErrSignatureMismatch] or [ErrInvalidCertificate].
 	ErrInvalidSignature = errors.New("invalid signature")
 
-	// ErrRevoked is returned by VerifyAllowed if the signing key is
+	// ErrRevoked is returned by [VerifyAllowed] if the signing key is
 	// revoked.
 	ErrRevoked = errors.New("key is revoked")
 )
@@ -51,14 +51,15 @@ type VerifyOptions struct {
 
 	// IsRevoked, if not nil, reports whether the signing key is revoked.
 	// It is passed the public key of the signature, which may be a
-	// certificate that is not an *ssh.Certificate (see Signature): a
+	// certificate that is not an [*ssh.Certificate] (see [Signature]): a
 	// function that revokes certificates by serial or key ID must read
-	// them with CertificateOf, not a type assertion. (*krl.KRL).IsRevoked
-	// fits. If nil, no key is revoked.
+	// them with [CertificateOf], not a type assertion.
+	// [github.com/hiddeco/sshsig/krl.KRL.IsRevoked] fits. If nil, no key
+	// is revoked.
 	IsRevoked func(ssh.PublicKey) bool
 
 	// Principal is the identity the signing key must be authorized to sign as.
-	// It must be non-empty. allowedsigners.List.FindPrincipals returns
+	// It must be non-empty. [allowedsigners.List.FindPrincipals] returns
 	// candidates for a key.
 	Principal string
 

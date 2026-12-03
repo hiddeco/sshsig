@@ -19,23 +19,23 @@ type Entry struct {
 	// CertAuthority reports whether Key is trusted as a certificate authority.
 	CertAuthority bool
 	// Namespaces are the namespace patterns, without empty elements. Nil
-	// means any namespace. A non-nil empty slice, which Parse returns for
+	// means any namespace. A non-nil empty slice, which [Parse] returns for
 	// namespaces="" or namespaces=",", allows no namespace.
 	Namespaces []string
 	// ValidAfter and ValidBefore are inclusive. A zero time leaves that
 	// end of the validity period unbounded. For parsed timestamps
 	// without a "Z" suffix, these fields bound the period valid under
-	// every applicable UTC offset. See ParseOptions.Location.
+	// every applicable UTC offset. See [ParseOptions.Location].
 	ValidAfter, ValidBefore time.Time
 	// Key is the public key, or the CA key when CertAuthority is set. A
 	// certificate of a hybrid ML-DSA-44 and Ed25519 key is not an
-	// *ssh.Certificate: read its fields with
+	// [*ssh.Certificate]: read its fields with
 	// [github.com/hiddeco/sshsig.CertificateOf].
 	Key ssh.PublicKey
 	// Comment is the text after the key, if any, without surrounding
 	// blanks.
 	Comment string
-	// Line is the 1-based line number set by ParseAll, or 0.
+	// Line is the 1-based line number set by [ParseAll], or 0.
 	Line int
 
 	// lenientAfter and lenientBefore are the widest reading of bounds
@@ -73,7 +73,7 @@ func (e *Entry) validity(t time.Time) (definitelyValid, possiblyValid bool) {
 // the defaults.
 type ParseOptions struct {
 	// Location is the time zone used for timestamps without a "Z"
-	// suffix. Nil means time.Local. Use time.UTC or timestamps ending
+	// suffix. Nil means [time.Local]. Use [time.UTC] or timestamps ending
 	// in "Z" for unambiguous bounds. Lookups reject a match if its
 	// validity depends on which UTC offset applies.
 	Location *time.Location
@@ -84,9 +84,9 @@ var (
 	ErrMalformedEntry = errors.New("allowedsigners: malformed entry")
 	// ErrUnknownOption is returned for a line with an option other than
 	// "cert-authority", "namespaces", "valid-after" and
-	// "valid-before". It wraps ErrMalformedEntry.
+	// "valid-before". It wraps [ErrMalformedEntry].
 	ErrUnknownOption = fmt.Errorf("%w: unknown option", ErrMalformedEntry)
 	// ErrKeyTypeMismatch is returned for a line whose key type field does
-	// not name the type of its key. It wraps ErrMalformedEntry.
+	// not name the type of its key. It wraps [ErrMalformedEntry].
 	ErrKeyTypeMismatch = fmt.Errorf("%w: key type does not match key", ErrMalformedEntry)
 )

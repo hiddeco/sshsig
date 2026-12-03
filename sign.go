@@ -15,13 +15,13 @@ import (
 )
 
 var (
-	// ErrMissingNamespace is returned by Sign and VerifyAllowed if the
+	// ErrMissingNamespace is returned by [Sign] and [VerifyAllowed] if the
 	// namespace value is missing.
 	ErrMissingNamespace = errors.New("missing namespace")
 
 	// ErrInvalidNamespace is returned when a namespace contains a NUL byte.
-	// It is returned by Sign, and together with ErrMalformedSignature by
-	// ParseSignature and Verify.
+	// It is returned by [Sign], and together with [ErrMalformedSignature]
+	// by [ParseSignature] and [Verify].
 	//
 	// ssh-keygen refuses such a signature as malformed, with one exception
 	// this package does not share: it ignores a single NUL byte at the end
@@ -72,7 +72,7 @@ func checkNamespace(namespace string) error {
 type Signature struct {
 	// Version is the version of the signature format.
 	// It currently supports version 1, any other value will be rejected with
-	// ErrUnsupportedSignatureVersion.
+	// [ErrUnsupportedSignatureVersion].
 	Version uint32
 	// PublicKey is the public key used to create the Signature.
 	PublicKey ssh.PublicKey

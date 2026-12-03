@@ -31,7 +31,7 @@ var placeholderKey = ssh.Marshal(struct {
 }{ssh.KeyAlgoED25519, make([]byte, 32)})
 
 // keyFields is the number of length-prefixed fields of the key in each
-// certificate type ParseHybrid accepts: those of the types ssh-keygen
+// certificate type [ParseHybrid] accepts: those of the types ssh-keygen
 // accepts (PROTOCOL.certkeys).
 var keyFields = map[string]int{
 	ssh.CertAlgoRSAv01:               2, // e, n
@@ -44,7 +44,7 @@ var keyFields = map[string]int{
 	composite.CertAlgoMLDSA44Ed25519: 1, // public key
 }
 
-// layout holds where the fields ParseHybrid replaces lie in a
+// layout holds where the fields [ParseHybrid] replaces lie in a
 // certificate: b[keyStart:keyEnd] is the public key of a hybrid key
 // certificate, with its length, and b[caStart:caEnd] the CA key, with its
 // length.
@@ -210,7 +210,8 @@ type hybridCert struct {
 func (c *hybridCert) Type() string { return composite.CertAlgoMLDSA44Ed25519 }
 
 // Marshal returns the canonical encoding of the certificate, as
-// Certificate.Marshal does: not necessarily the one it was parsed from.
+// [ssh.Certificate.Marshal] does: not necessarily the one it was parsed
+// from.
 func (c *hybridCert) Marshal() []byte { return bytes.Clone(c.blob) }
 
 // Verify verifies a signature by the certified key, as
