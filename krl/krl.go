@@ -9,6 +9,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/hiddeco/sshsig/internal/keyalgo"
+	"github.com/hiddeco/sshsig/internal/sshcert"
 )
 
 var (
@@ -57,28 +58,32 @@ type serialBitmap struct {
 // for its CA or for any CA lists its serial number or key ID.
 //
 // IsRevoked interprets the SSH wire encoding of key, including keys supplied
-// by an agent. It treats an unparseable key, a malformed certificate ID,
-// and a certificate of or from a hybrid ML-DSA-44 and Ed25519 key as
-// revoked. Callers must authenticate certificates separately.
+// by an agent. It treats as revoked an unparseable key, a malformed
+// certificate ID, and, where hybrid ML-DSA-44 and Ed25519 keys are not
+// supported, a certificate of or from one. Callers must authenticate
+// certificates separately.
 // IsRevoked panics if k or key is nil.
 func (k *KRL) IsRevoked(key ssh.PublicKey) bool {
 	if k == nil || key == nil {
 		panic("krl: nil KRL or key")
 	}
-	if cert, ok := key.(*ssh.Certificate); ok && (cert == nil || cert.Key == nil || cert.SignatureKey == nil || cert.Signature == nil ||
-		keyalgo.CheckCertificate(cert) != nil) {
+	if cert, ok := key.(*ssh.Certificate); ok && (cert == nil || cert.Signature == nil || keyalgo.CheckCertificate(cert) != nil) {
 		return true
 	}
-	parsed, err := keyalgo.ParsePublicKey(key.Marshal())
+	blob, err := sshcert.MarshalKey(key)
 	if err != nil {
 		return true
 	}
-	cert, ok := parsed.(*ssh.Certificate)
+	parsed, err := keyalgo.ParsePublicKey(blob)
+	if err != nil {
+		return true
+	}
+	cert, ok := sshcert.Of(parsed)
 	if !ok {
 		return k.keyRevoked(parsed.Marshal())
 	}
 	keyID, valid := normalizeCertificateText(cert.KeyId)
-	if !valid || keyalgo.CheckCertificate(cert) != nil || k.keyRevoked(cert.Key.Marshal()) {
+	if !valid || k.keyRevoked(cert.Key.Marshal()) {
 		return true
 	}
 	ca := cert.SignatureKey.Marshal()

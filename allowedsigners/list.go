@@ -65,10 +65,11 @@ var knownCriticalOptions = map[string]bool{
 // trusts its CA. For a CA entry, the certificate must be a user certificate,
 // contain principal literally, and be valid at t. The certificate's end time
 // is exclusive. Authorize checks the CA signature over the canonical
-// certificate encoding and rejects unrecognized critical options. It
-// rejects a certificate of or from a hybrid ML-DSA-44 and Ed25519 key with
-// [ErrCertificateRejected], also wrapping [ErrStricter] if ssh-keygen may
-// accept it: a valid user certificate for principal from a CA an entry
+// certificate encoding and rejects unrecognized critical options. Where
+// hybrid ML-DSA-44 and Ed25519 keys are not supported (see
+// [github.com/hiddeco/sshsig]), it rejects a certificate of or from one
+// with [ErrCertificateRejected], also wrapping [ErrStricter] if ssh-keygen
+// may accept it: a valid user certificate for principal from a CA an entry
 // trusts for principal and namespace.
 //
 // Use [github.com/hiddeco/sshsig.Verify] to check a message signature, or
@@ -94,8 +95,12 @@ func (l List) Authorize(key ssh.PublicKey, principal, namespace string, t time.T
 	case strings.HasPrefix(principal, "!") || strings.Contains(principal, ","):
 		refusedName = fmt.Sprintf("%q is a pattern, not a name", principal)
 	}
-	cert, _ := key.(*ssh.Certificate)
-	if cert != nil {
+	cert, isCert := sshcert.Of(key)
+	blob, err := sshcert.MarshalKey(key)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrCertificateRejected, err)
+	}
+	if isCert {
 		if err := keyalgo.CheckCertificate(cert); err != nil {
 			err = fmt.Errorf("%w: %v", ErrCertificateRejected, err)
 			// ssh-keygen accepts such a certificate from OpenSSH 10.6, if
@@ -106,7 +111,6 @@ func (l List) Authorize(key ssh.PublicKey, principal, namespace string, t time.T
 			return nil, err
 		}
 	}
-	blob := key.Marshal()
 
 	// failures holds the first failure per error, in order of preference.
 	var failures [3]error
@@ -121,7 +125,7 @@ func (l List) Authorize(key ssh.PublicKey, principal, namespace string, t time.T
 			if cert == nil || !checkedEntryKey(e) || !sameKey(e.Key, cert.SignatureKey) {
 				continue
 			}
-		} else if !checkedEntryKey(e) || !bytes.Equal(e.Key.Marshal(), blob) {
+		} else if !checkedEntryKey(e) || !sameBlob(e.Key, blob) {
 			continue
 		}
 		if refusedName != "" {
@@ -154,7 +158,7 @@ func (l List) Authorize(key ssh.PublicKey, principal, namespace string, t time.T
 			}
 		}
 	}
-	err := error(ErrPrincipalNotFound)
+	err = ErrPrincipalNotFound
 	if refusedName != "" {
 		err = fmt.Errorf("%w: %s", ErrPrincipalNotFound, refusedName)
 	} else {
@@ -216,7 +220,11 @@ func checkCert(cert *ssh.Certificate, t time.Time) (stricter bool, err error) {
 	if err := certWindow(cert, t); err != nil {
 		return false, err
 	}
-	if err := sshcert.VerifySignature(cert, cert.Marshal()); err != nil {
+	blob, err := sshcert.Marshal(cert)
+	if err == nil {
+		err = sshcert.VerifySignature(cert, blob)
+	}
+	if err != nil {
 		return true, fmt.Errorf("%w: %v", ErrCertificateRejected, err)
 	}
 	for name := range cert.CriticalOptions {
@@ -251,7 +259,8 @@ func certWindow(cert *ssh.Certificate, t time.Time) error {
 // [ErrValidityAmbiguous] if that entry's validity depends on the UTC offset
 // used to interpret a bound. It returns [ErrCertificateRejected] if the
 // certificate's CA signature fails verification over the canonical encoding,
-// or if it is a certificate of or from a hybrid ML-DSA-44 and Ed25519 key.
+// or if it is a certificate of or from a hybrid ML-DSA-44 and Ed25519 key
+// where these keys are not supported.
 func (l List) FindPrincipals(key ssh.PublicKey, t time.Time) ([]string, error) {
 	if key == nil {
 		return nil, fmt.Errorf("%w: no key", ErrPrincipalNotFound)
@@ -259,16 +268,23 @@ func (l List) FindPrincipals(key ssh.PublicKey, t time.Time) ([]string, error) {
 	if t.IsZero() {
 		t = time.Now()
 	}
-	cert, _ := key.(*ssh.Certificate)
-	if cert != nil {
+	cert, isCert := sshcert.Of(key)
+	blob, err := sshcert.MarshalKey(key)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrCertificateRejected, err)
+	}
+	if isCert {
 		if err := keyalgo.CheckCertificate(cert); err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrCertificateRejected, err)
 		}
-		if err := sshcert.VerifySignature(cert, cert.Marshal()); err != nil {
+		certBlob, err := sshcert.Marshal(cert)
+		if err == nil {
+			err = sshcert.VerifySignature(cert, certBlob)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrCertificateRejected, err)
 		}
 	}
-	blob := key.Marshal()
 	for _, e := range l {
 		if e == nil || e.Key == nil {
 			continue
@@ -284,7 +300,7 @@ func (l List) FindPrincipals(key ssh.PublicKey, t time.Time) ([]string, error) {
 				continue
 			}
 			out = matched
-		case checkedEntryKey(e) && bytes.Equal(e.Key.Marshal(), blob):
+		case checkedEntryKey(e) && sameBlob(e.Key, blob):
 			out = strings.Join(e.Principals, ",")
 		default:
 			continue
@@ -431,6 +447,19 @@ func (l List) trustsCA(cert *ssh.Certificate, principal, namespace string, t tim
 	return false
 }
 
+// sameKey reports whether a and b, a CA key, encode the same key. A
+// certificate a caller built that cannot be encoded matches nothing.
 func sameKey(a, b ssh.PublicKey) bool {
-	return b != nil && bytes.Equal(a.Marshal(), b.Marshal())
+	if b == nil {
+		return false
+	}
+	bb, err := sshcert.MarshalKey(b)
+	return err == nil && sameBlob(a, bb)
+}
+
+// sameBlob reports whether k encodes as blob. A certificate a caller
+// built that cannot be encoded matches nothing.
+func sameBlob(k ssh.PublicKey, blob []byte) bool {
+	b, err := sshcert.MarshalKey(k)
+	return err == nil && bytes.Equal(b, blob)
 }

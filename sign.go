@@ -11,6 +11,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/hiddeco/sshsig/internal/keyalgo"
+	"github.com/hiddeco/sshsig/internal/sshcert"
 )
 
 var (
@@ -55,6 +56,14 @@ func checkNamespace(namespace string) error {
 // they still encode PublicKey. A Signature built by hand, or whose
 // PublicKey was replaced or changed since, uses PublicKey.Marshal instead.
 //
+// In a Signature returned by [ParseSignature] or [Unarmor], PublicKey is
+// an [*ssh.Certificate] for a certificate, except for a certificate of a
+// hybrid ML-DSA-44 and Ed25519 key ("ssh-mldsa44-ed25519-cert"), which
+// golang.org/x/crypto/ssh cannot represent: that is a value of an
+// unexported type whose Type method returns the certificate type. [Sign]
+// keeps the signer's key, such as an SSH agent's. Use [CertificateOf] to
+// read the fields of any certificate.
+//
 // The encoding of a signature is not unique: the same signature can be
 // encoded in more than one way that [Verify] and ssh-keygen accept, e.g. an
 // RSA signature with or without its leading zero bytes. Identify a
@@ -83,7 +92,12 @@ type Signature struct {
 // publicKeyBytes returns the wire encoding of s.PublicKey: the bytes it was
 // parsed from if they still encode it, and otherwise PublicKey.Marshal.
 func (s Signature) publicKeyBytes() []byte {
-	b := s.PublicKey.Marshal()
+	b, err := sshcert.MarshalKey(s.PublicKey)
+	if err != nil {
+		// A certificate built by hand that cannot be encoded: fail as
+		// Certificate.Marshal does. Verify refuses it before.
+		b = s.PublicKey.Marshal()
+	}
 	if s.publicKey == "" || s.publicKey == string(b) {
 		return b
 	}
@@ -97,7 +111,9 @@ func (s Signature) publicKeyBytes() []byte {
 }
 
 // Marshal returns the Signature in SSH wire format. The public key is
-// encoded as described on [Signature].
+// encoded as described on [Signature]. Like [ssh.Certificate.Marshal], it
+// panics for a certificate built by hand that cannot be encoded, such as
+// one without a CA key; [Verify] refuses such a certificate.
 func (s Signature) Marshal() []byte {
 	return blob{
 		Version:       s.Version,
@@ -122,9 +138,9 @@ func (s Signature) Marshal() []byte {
 //     namespace contains a NUL byte.
 //   - [ErrUnsupportedKeyType] if the key, or the key or certificate
 //     authority of a certificate, is of a type or size ssh-keygen does not
-//     accept, such as DSA, ML-DSA or RSA under 1024 bits, or if the key is
-//     a certificate of a hybrid ML-DSA-44 and Ed25519 key, or such a key
-//     where it is not supported (see the package documentation).
+//     accept, such as DSA, ML-DSA or RSA under 1024 bits, or is a hybrid
+//     ML-DSA-44 and Ed25519 key where these keys are not supported (see
+//     the package documentation).
 //   - [ErrUnsupportedSignatureFormat] if the signature algorithm is not
 //     allowed for the key, e.g. "ssh-rsa" (SHA-1) for an RSA key, or does
 //     not match the key type.

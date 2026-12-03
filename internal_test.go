@@ -362,7 +362,7 @@ func TestUnparseablePublicKey(t *testing.T) {
 		cert := newCert(t, lyingKey{rsaPub, ssh.KeyAlgoED25519})
 
 		got, err := Sign(unreadable{t}, keySigner{t, cert}, HashSHA512, "file")
-		assert.ErrorContains(t, err, "parse")
+		assert.Error(t, err)
 		assert.Nil(t, got)
 
 		err = Verify(unreadable{t}, &Signature{

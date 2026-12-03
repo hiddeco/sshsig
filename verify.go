@@ -1,6 +1,7 @@
 package sshsig
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -61,9 +62,9 @@ var (
 //     not match the key type.
 //   - [ErrUnsupportedKeyType] if the key, or the key or certificate
 //     authority of a certificate, is of a type or size ssh-keygen does not
-//     accept, such as DSA, ML-DSA or RSA under 1024 bits, or if the key is
-//     a certificate of or from a hybrid ML-DSA-44 and Ed25519 key, or such
-//     a key where it is not supported (see the package documentation).
+//     accept, such as DSA, ML-DSA or RSA under 1024 bits, or is a hybrid
+//     ML-DSA-44 and Ed25519 key where these keys are not supported (see
+//     the package documentation).
 //   - [ErrInvalidCertificate] if sig.PublicKey is a certificate whose
 //     signature by its certificate authority does not verify, or whose type
 //     is neither [ssh.UserCert] nor [ssh.HostCert].
@@ -103,20 +104,27 @@ func Verify(m io.Reader, sig *Signature, pub ssh.PublicKey, h HashAlgorithm, nam
 		return fmt.Errorf("%w: %w", ErrMalformedSignature, err)
 	}
 
-	// The fingerprints marshal both keys, which panics for a certificate of
-	// a key x/crypto has no certificate type for.
+	// Either key may be a certificate a caller built, which
+	// Certificate.Marshal cannot encode if it certifies a hybrid key.
 	for _, k := range []ssh.PublicKey{sig.PublicKey, pub} {
-		if cert, ok := k.(*ssh.Certificate); ok {
+		if cert, ok := k.(*ssh.Certificate); ok && cert != nil {
 			if err := keyalgo.CheckCertificate(cert); err != nil {
 				return fmt.Errorf("%w: %w", ErrUnsupportedKeyType, err)
 			}
 		}
 	}
+	sigKey, err := sshcert.MarshalKey(sig.PublicKey)
+	if err != nil {
+		return fmt.Errorf("%w: public key: %w", ErrMalformedSignature, err)
+	}
+	pubKey, err := sshcert.MarshalKey(pub)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrPublicKeyMismatch, err)
+	}
 
 	// Check that the public key in the signature matches the public key used to
-	// verify the signature. If this is e.g. tricked into a hash collision, it
-	// will still be caught by the verification.
-	if ssh.FingerprintSHA256(pub) != ssh.FingerprintSHA256(sig.PublicKey) {
+	// verify the signature.
+	if !bytes.Equal(pubKey, sigKey) {
 		return ErrPublicKeyMismatch
 	}
 
@@ -146,12 +154,13 @@ func Verify(m io.Reader, sig *Signature, pub ssh.PublicKey, h HashAlgorithm, nam
 	}
 	mh := hf.Sum(nil)
 
-	// x/crypto does not parse hybrid ML-DSA keys, so one it made, such as an
-	// SSH agent's, cannot verify. Verify with the key as parsed here: the
-	// fingerprint check ties its encoding to pub.
+	// x/crypto does not parse hybrid ML-DSA keys or certificates of or
+	// from them, so one it made, such as an SSH agent's, cannot verify.
+	// Verify with the key as parsed here: the key comparison ties its
+	// encoding to pub.
 	verifier := pub
-	if keyalgo.IsComposite(pub) {
-		if verifier, err = keyalgo.ParsePublicKey(pub.Marshal()); err != nil {
+	if keyalgo.IsComposite(pub) || sshcert.IsHybrid(pubKey) {
+		if verifier, err = keyalgo.ParsePublicKey(pubKey); err != nil {
 			return fmt.Errorf("%w: public key: %w", ErrMalformedSignature, err)
 		}
 	}
@@ -175,7 +184,7 @@ func checkCertificate(sig *Signature) error {
 	if err != nil {
 		return fmt.Errorf("%w: public key: %w", ErrMalformedSignature, err)
 	}
-	cert, ok := p.(*ssh.Certificate)
+	cert, ok := sshcert.Of(p)
 	if !ok {
 		return nil
 	}

@@ -24,9 +24,9 @@ func hybridBlob(t testing.TB) []byte {
 
 // TestHybridMLDSA checks the revocation of a hybrid ML-DSA-44 and Ed25519
 // key listed in a key list and in a binary KRL, a binary KRL section for a
-// hybrid CA, and certificates of and from hybrid keys. Where these keys are
-// not supported, a key list holding one is refused, and IsRevoked reports
-// every such key as revoked, as it cannot parse it.
+// hybrid CA. Where these keys are not supported, a key list holding one
+// is refused, and IsRevoked reports every such key, and certificate of or
+// from one, as revoked, as it cannot parse it.
 func TestHybridMLDSA(t *testing.T) {
 	revoked, other := hybridBlob(t), hybridBlob(t)
 	tests := []struct {
@@ -72,9 +72,13 @@ func TestHybridMLDSA(t *testing.T) {
 		assert.ErrorIs(t, err, ErrUnsupported)
 	}
 
-	// Certificates of and from hybrid keys that a caller builds are
-	// revoked with any Go version. x/crypto panics when it marshals a
-	// certificate of such a key, and parses neither.
+	// Where hybrid keys are not supported, certificates of and from them
+	// that a caller builds are revoked. x/crypto panics when it marshals
+	// a certificate of such a key. TestHybridMLDSACertificates checks
+	// them where they are supported.
+	if composite.Supported() {
+		return
+	}
 	edPub, _, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 	ed, err := ssh.NewPublicKey(edPub)

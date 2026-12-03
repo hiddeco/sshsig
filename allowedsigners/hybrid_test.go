@@ -2,7 +2,11 @@ package allowedsigners
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,11 +15,14 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/hiddeco/sshsig/internal/composite"
+	"github.com/hiddeco/sshsig/internal/sshcert"
 )
 
 // TestParse_HybridMLDSA checks entries for a hybrid ML-DSA-44 and Ed25519
-// key, which parseCases leaves out as ssh-keygen accepts them only from
-// OpenSSH 10.6. Where these keys are not supported, they are refused.
+// key, and for the certificates of and from such keys in testdata that
+// ssh-keygen 10.6p1 made, which parseCases leaves out as ssh-keygen
+// accepts them only from OpenSSH 10.6. Where these keys are not
+// supported, they are refused.
 func TestParse_HybridMLDSA(t *testing.T) {
 	key := make([]byte, 1312+32) // random bytes are a valid encoding
 	_, err := rand.Read(key)
@@ -25,19 +32,39 @@ func TestParse_HybridMLDSA(t *testing.T) {
 		Key  []byte
 	}{composite.KeyAlgoMLDSA44Ed25519, key})
 
-	for _, in := range []string{
-		"a@x " + keyLine(composite.KeyAlgoMLDSA44Ed25519, blob),
-		"a@x cert-authority " + keyLine(composite.KeyAlgoMLDSA44Ed25519, blob),
-	} {
+	lines := map[string][]byte{
+		"a@x " + keyLine(composite.KeyAlgoMLDSA44Ed25519, blob):                blob,
+		"a@x cert-authority " + keyLine(composite.KeyAlgoMLDSA44Ed25519, blob): blob,
+	}
+	for _, name := range []string{"hybrid-from-hybrid-ca", "hybrid-from-ed25519-ca", "ed25519-from-hybrid-ca"} {
+		b, err := os.ReadFile(filepath.Join("..", "testdata", name+"-cert.pub"))
+		require.NoError(t, err)
+		f := strings.Fields(string(b))
+		cert, err := base64.StdEncoding.DecodeString(f[1])
+		require.NoError(t, err)
+		lines["a@x "+keyLine(f[0], cert)] = cert
+	}
+	for in, want := range lines {
 		e, _, err := Parse([]byte(in+"\n"), nil)
 		if !composite.Supported() {
 			assert.ErrorIs(t, err, ErrMalformedEntry, in)
 			continue
 		}
 		require.NoError(t, err, in)
-		assert.Equal(t, blob, e.Key.Marshal(), in)
+		assert.Equal(t, want, e.Key.Marshal(), in)
 	}
 }
+
+// wireKey is a public key with a given type and wire encoding, as a
+// caller may build one.
+type wireKey struct {
+	typ  string
+	blob []byte
+}
+
+func (k wireKey) Type() string                      { return k.typ }
+func (k wireKey) Marshal() []byte                   { return k.blob }
+func (wireKey) Verify([]byte, *ssh.Signature) error { return errors.New("wireKey cannot verify") }
 
 // hybridTypeKey is a hybrid ML-DSA-44 and Ed25519 key in type and name
 // only, which needs no ML-DSA: x/crypto cannot marshal a certificate of it.
@@ -55,8 +82,11 @@ func (hybridTypeKey) Verify([]byte, *ssh.Signature) error {
 
 // TestList_HybridCertificateValues checks that Authorize and FindPrincipals
 // refuse, rather than panic on, a certificate of a hybrid ML-DSA-44 and
-// Ed25519 key that a caller built, with any Go version. Authorize also
-// reports ErrStricter only where ssh-keygen may accept the certificate.
+// Ed25519 key that a caller built, a key in name only, with any Go version.
+// Where hybrid keys are not supported, Authorize refuses it for its key
+// type, and reports ErrStricter only where ssh-keygen may accept the
+// certificate. Where they are, it is refused as malformed.
+// TestList_WellFormedHybridCertificate checks a well-formed one.
 func TestList_HybridCertificateValues(t *testing.T) {
 	ca := testSigner(t).PublicKey()
 	other := testSigner(t).PublicKey()
@@ -143,6 +173,9 @@ func TestList_HybridCertificateValues(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if composite.Supported() {
+				t.Skip("the certificate is refused as malformed, not for its key type")
+			}
 			cert := newCert()
 			if tt.cert != nil {
 				tt.cert(cert)
@@ -185,4 +218,85 @@ func TestList_HybridCertificateValues(t *testing.T) {
 	assert.ErrorIs(t, err, ErrPrincipalNotFound)
 	_, err = l.FindPrincipals(userCert, now)
 	assert.ErrorIs(t, err, ErrPrincipalNotFound)
+}
+
+// TestList_WellFormedHybridCertificate checks Authorize and FindPrincipals,
+// with any Go version, with a well-formed certificate of a hybrid ML-DSA-44
+// and Ed25519 key that a caller built and its CA signed, as the key or as
+// an entry's key. Where hybrid keys are supported, it is accepted.
+// Elsewhere it is refused, as stricter than ssh-keygen only if an entry
+// trusts its CA.
+func TestList_WellFormedHybridCertificate(t *testing.T) {
+	pk := make([]byte, 1312+32) // random bytes are a valid encoding
+	_, err := rand.Read(pk)
+	require.NoError(t, err)
+	ca := testSigner(t)
+	cert := &ssh.Certificate{
+		Key: wireKey{composite.KeyAlgoMLDSA44Ed25519, ssh.Marshal(struct {
+			Name string
+			Key  []byte
+		}{composite.KeyAlgoMLDSA44Ed25519, pk})},
+		CertType:        ssh.UserCert,
+		KeyId:           "id",
+		ValidPrincipals: []string{"a@x"},
+		ValidBefore:     ssh.CertTimeInfinity,
+		SignatureKey:    ca.PublicKey(),
+	}
+	b, err := sshcert.Marshal(cert)
+	require.NoError(t, err)
+	// Without the empty signature string.
+	cert.Signature, err = ca.Sign(rand.Reader, b[:len(b)-4])
+	require.NoError(t, err)
+
+	// verdict is the outcome of Authorize and FindPrincipals: nil err
+	// accepts.
+	type verdict struct {
+		err      error
+		stricter bool
+	}
+	tests := []struct {
+		name string
+		list List
+		// supported and unsupported are the outcomes where hybrid keys
+		// are and are not supported.
+		supported, unsupported verdict
+	}{
+		{
+			name:        "from a CA an entry trusts",
+			list:        List{{Line: 1, Principals: []string{"a@x"}, CertAuthority: true, Key: ca.PublicKey()}},
+			supported:   verdict{},
+			unsupported: verdict{err: ErrCertificateRejected, stricter: true},
+		},
+		{
+			name:        "listed by an entry",
+			list:        List{{Line: 1, Principals: []string{"a@x"}, Key: cert}},
+			supported:   verdict{},
+			unsupported: verdict{err: ErrCertificateRejected},
+		},
+		{
+			name:        "no entry",
+			list:        List{},
+			supported:   verdict{err: ErrPrincipalNotFound},
+			unsupported: verdict{err: ErrCertificateRejected},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			want := tt.unsupported
+			if composite.Supported() {
+				want = tt.supported
+			}
+			_, err := tt.list.Authorize(cert, "a@x", "file", time.Now())
+			principals, findErr := tt.list.FindPrincipals(cert, time.Now())
+			if want.err == nil {
+				assert.NoError(t, err)
+				assert.NoError(t, findErr)
+				assert.Equal(t, []string{"a@x"}, principals)
+				return
+			}
+			assert.ErrorIs(t, err, want.err)
+			assert.Equal(t, want.stricter, errors.Is(err, ErrStricter), "ErrStricter in %v", err)
+			assert.ErrorIs(t, findErr, want.err)
+		})
+	}
 }

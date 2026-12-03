@@ -50,9 +50,11 @@ type VerifyOptions struct {
 	AllowedSigners allowedsigners.List
 
 	// IsRevoked, if not nil, reports whether the signing key is revoked.
-	// It is passed the public key of the signature, which may be an
-	// *ssh.Certificate. (*krl.KRL).IsRevoked fits. If nil, no key is
-	// revoked.
+	// It is passed the public key of the signature, which may be a
+	// certificate that is not an *ssh.Certificate (see Signature): a
+	// function that revokes certificates by serial or key ID must read
+	// them with CertificateOf, not a type assertion. (*krl.KRL).IsRevoked
+	// fits. If nil, no key is revoked.
 	IsRevoked func(ssh.PublicKey) bool
 
 	// Principal is the identity the signing key must be authorized to sign as.
