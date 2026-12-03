@@ -2,6 +2,7 @@ package krl
 
 import (
 	"bytes"
+	"crypto/fips140"
 	"io"
 	"os"
 	"path/filepath"
@@ -139,6 +140,17 @@ type parityCase struct {
 func listCase(name string, content func(w *parityWorld) string, revoked ...string) parityCase {
 	return parityCase{name: name, revoked: revoked,
 		build: func(w *parityWorld) string { return w.file([]byte(content(w))) }}
+}
+
+// stricterInFIPSMode returns c, marked stricter in FIPS 140-3 mode
+// ([fips140.Enabled]), where ParseKeyList refuses the list that
+// ssh-keygen loads: c lists a certificate whose CA signed with "ssh-rsa"
+// (SHA-1), which [ssh] does not verify there.
+func stricterInFIPSMode(c parityCase) parityCase {
+	if fips140.Enabled() {
+		c.stricter, c.parseErr = true, true
+	}
+	return c
 }
 
 func badListCase(name string, content func(w *parityWorld) string) parityCase {
@@ -476,11 +488,11 @@ func parityCases() []parityCase {
 			func(w *parityWorld) string {
 				return certLine(w.t, certTemplate(w.keys["other"]), testRSA(w.t, 1023, ssh.KeyAlgoRSASHA256)) + "\n"
 			}),
-		listCase("list certificate from RSA CA, ssh-rsa signature",
+		stricterInFIPSMode(listCase("list certificate from RSA CA, ssh-rsa signature",
 			func(w *parityWorld) string {
 				return certLine(w.t, certTemplate(w.keys["other"]), testRSA(w.t, 2048, ssh.KeyAlgoRSA)) + "\n"
 			},
-			otherAll...),
+			otherAll...)),
 		badListCase("list certificate from RSA 16385-bit CA",
 			func(w *parityWorld) string {
 				return string(readTestdata(w.t, "rsa16385-ca-cert.pub"))

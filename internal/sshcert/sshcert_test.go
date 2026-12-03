@@ -2,9 +2,13 @@ package sshcert
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/ed25519"
+	"crypto/fips140"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/binary"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -55,6 +59,27 @@ func certBlob(t *testing.T, signWrapped, listWrapped bool) []byte {
 	return append(bytes.Clone(listed), str(ssh.Marshal(sig))...)
 }
 
+// sshRSASignedBlob returns the wire encoding of a certificate from ca
+// whose signature is labelled "ssh-rsa" but was made with another
+// algorithm, so that it does not verify.
+func sshRSASignedBlob(t *testing.T, ca crypto.Signer) []byte {
+	t.Helper()
+	signer, err := ssh.NewSignerFromSigner(ca)
+	require.NoError(t, err)
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	key, err := ssh.NewPublicKey(pub)
+	require.NoError(t, err)
+	c := &ssh.Certificate{Key: key, CertType: ssh.UserCert, ValidPrincipals: []string{"alice"},
+		ValidBefore: ssh.CertTimeInfinity}
+	require.NoError(t, c.SignCert(rand.Reader, signer))
+	b := c.Marshal()
+	listed := b[:len(b)-len(str(ssh.Marshal(c.Signature)))]
+	sig := *c.Signature
+	sig.Format = ssh.KeyAlgoRSA
+	return append(bytes.Clone(listed), str(ssh.Marshal(&sig))...)
+}
+
 func parse(t *testing.T, blob []byte) *ssh.Certificate {
 	t.Helper()
 	k, err := ssh.ParsePublicKey(blob)
@@ -103,6 +128,30 @@ func TestVerifySignature(t *testing.T) {
 	t.Run("canonical encoding signed non-canonically", func(t *testing.T) {
 		b := certBlob(t, true, false)
 		assert.Error(t, VerifySignature(parse(t, b), b))
+	})
+	t.Run("ssh-rsa signature that does not verify", func(t *testing.T) {
+		_, edCA, err := ed25519.GenerateKey(rand.Reader)
+		require.NoError(t, err)
+		rsaCA, err := rsa.GenerateKey(rand.Reader, 2048)
+		require.NoError(t, err)
+		tests := []struct {
+			name string
+			ca   crypto.Signer
+			// fips is whether the error reports the signature as one
+			// FIPS 140-3 mode cannot check, rather than as invalid.
+			fips bool
+		}{
+			{name: "Ed25519 CA", ca: edCA, fips: false},
+			{name: "RSA CA", ca: rsaCA, fips: fips140.Enabled()},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				b := sshRSASignedBlob(t, tt.ca)
+				err := VerifySignature(parse(t, b), b)
+				assert.Error(t, err)
+				assert.Equal(t, tt.fips, errors.Is(err, ErrFIPSAlgorithm))
+			})
+		}
 	})
 	t.Run("truncated blob", func(t *testing.T) {
 		for _, n := range []int{0, 3, 10, len(blob) - 1} {

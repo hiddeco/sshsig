@@ -1,6 +1,7 @@
 package krl
 
 import (
+	"crypto/fips140"
 	"slices"
 	"strings"
 	"testing"
@@ -237,6 +238,17 @@ func TestParseKeyList(t *testing.T) {
 			wantErr: ErrMalformed,
 		},
 	}
+	// golang.org/x/crypto/ssh does not verify an "ssh-rsa" CA signature
+	// in FIPS 140-3 mode.
+	sha1CA := listCase{
+		name:    "certificate from RSA CA, ssh-rsa signature",
+		in:      certLine(t, certTemplate(readKey(t, "user.pub")), testRSA(t, 2048, ssh.KeyAlgoRSA)),
+		revoked: userRevoked,
+	}
+	if fips140.Enabled() {
+		sha1CA.revoked, sha1CA.wantErr = nil, ErrUnsupported
+	}
+	cases = append(cases, sha1CA)
 	// Certificates whose fields ssh-keygen refuses, or accepts, in a list.
 	for _, c := range listedCertificates {
 		cert := certTemplate(readKey(t, "user.pub"))

@@ -59,7 +59,11 @@ var (
 //   - [ErrHashAlgorithmMismatch] if h does not equal sig.HashAlgorithm.
 //   - [ErrUnsupportedSignatureFormat] if the signature algorithm is not
 //     allowed for the key, e.g. "ssh-rsa" (SHA-1) for an RSA key, or does
-//     not match the key type.
+//     not match the key type, or if sig.PublicKey is a certificate whose
+//     RSA certificate authority signed with "ssh-rsa" and the program is
+//     in FIPS 140-3 mode, where that signature cannot be checked: the
+//     error then says nothing about whether the certificate is authentic
+//     (see the package documentation).
 //   - [ErrUnsupportedKeyType] if the key, or the key or certificate
 //     authority of a certificate, is of a type or size ssh-keygen does not
 //     accept, such as DSA, ML-DSA or RSA under 1024 bits, or is a hybrid
@@ -177,7 +181,9 @@ func Verify(m io.Reader, sig *Signature, pub ssh.PublicKey, h HashAlgorithm, nam
 // checkCertificate returns an error wrapping [ErrInvalidCertificate] if
 // the public key of sig is a certificate of an unknown type, or one whose
 // signature by its certificate authority does not verify over the
-// certificate's encoding as described on [Signature].
+// certificate's encoding as described on [Signature]. It returns one
+// wrapping [ErrUnsupportedSignatureFormat] if that signature cannot be
+// verified in FIPS 140-3 mode.
 func checkCertificate(sig *Signature) error {
 	b := sig.publicKeyBytes()
 	p, err := keyalgo.ParsePublicKey(b)
@@ -192,6 +198,9 @@ func checkCertificate(sig *Signature) error {
 		return fmt.Errorf("%w: certificate type %d", ErrInvalidCertificate, cert.CertType)
 	}
 	if err := sshcert.VerifySignature(cert, b); err != nil {
+		if errors.Is(err, sshcert.ErrFIPSAlgorithm) {
+			return fmt.Errorf("%w: %v", ErrUnsupportedSignatureFormat, err)
+		}
 		return fmt.Errorf("%w: %w", ErrInvalidCertificate, err)
 	}
 	return nil

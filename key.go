@@ -31,7 +31,9 @@ var (
 
 	// ErrUnsupportedSignatureFormat is returned when the signature algorithm
 	// is not allowed for the public key, e.g. "ssh-rsa" (SHA-1) for an RSA
-	// key, or does not match the key type.
+	// key, or does not match the key type. [Verify] also returns it for a
+	// certificate whose RSA certificate authority signed with "ssh-rsa" in
+	// FIPS 140-3 mode.
 	ErrUnsupportedSignatureFormat = errors.New("unsupported signature format")
 )
 

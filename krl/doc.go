@@ -29,5 +29,11 @@
 // as a whole, with every revocation in it: update every verifier before
 // adding one, and treat a parse error as fatal.
 //
+// In FIPS 140-3 mode (see [github.com/hiddeco/sshsig]), ParseKeyList also
+// rejects a list that holds a certificate whose RSA CA signed with
+// "ssh-rsa" (SHA-1), which golang.org/x/crypto/ssh does not verify there,
+// with an error wrapping [ErrUnsupported]. A list that loads outside the
+// mode is then rejected as a whole in it.
+//
 // [OpenSSH KRL format]: https://github.com/openssh/openssh-portable/blob/V_10_3_P1/PROTOCOL.krl
 package krl

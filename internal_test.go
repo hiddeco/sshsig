@@ -415,6 +415,16 @@ func skipSSHRSAInFIPSMode(t *testing.T) {
 	}
 }
 
+// inFIPSMode returns v in FIPS 140-3 mode ([fips140.Enabled]), and the
+// zero value otherwise.
+func inFIPSMode[T any](v T) T {
+	if fips140.Enabled() {
+		return v
+	}
+	var zero T
+	return zero
+}
+
 // signedDataFor returns the data a signature of the message is made over.
 func signedDataFor(t *testing.T, h HashAlgorithm, namespace string, message []byte) []byte {
 	t.Helper()
