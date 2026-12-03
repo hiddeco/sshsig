@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/hiddeco/sshsig/internal/composite"
 )
 
 func TestAllowed(t *testing.T) {
@@ -27,6 +29,8 @@ func TestAllowed(t *testing.T) {
 	} {
 		assert.False(t, Allowed(name), name)
 	}
+	// Composite keys need ML-DSA, from Go 1.27.
+	assert.Equal(t, composite.Supported(), Allowed(composite.KeyAlgoMLDSA44Ed25519))
 }
 
 func TestAllowedCert(t *testing.T) {
@@ -38,7 +42,7 @@ func TestAllowedCert(t *testing.T) {
 	}
 	for _, name := range []string{
 		"", ssh.KeyAlgoED25519, ssh.InsecureCertAlgoDSAv01, ssh.CertAlgoMLDSA44v01Go,
-		ssh.CertAlgoRSASHA256v01,
+		ssh.CertAlgoRSASHA256v01, composite.KeyAlgoMLDSA44Ed25519 + "-cert",
 	} {
 		assert.False(t, AllowedCert(name), name)
 	}

@@ -6,7 +6,7 @@
 // and [ParseKeyList] for a plain list of public keys.
 // Both parsers reject the entire input on error.
 //
-// The package refuses four edge cases that ssh-keygen accepts, which
+// The package refuses five edge cases that ssh-keygen accepts, which
 // [github.com/hiddeco/sshsig] lists with those of the other packages:
 //
 //   - Binary KRL signature sections are unsupported.
@@ -16,11 +16,20 @@
 //     even, or over 24 bits) is rejected.
 //   - Certificates listed in plain key lists must carry the user-presence
 //     flag when signed by a security-key CA.
+//   - A certificate in a plain key list whose key or CA key is a hybrid
+//     ML-DSA-44 and Ed25519 key is rejected.
 //
 // Such an RSA key listed on its own, or as the CA key of a binary KRL
 // certificate section, is skipped instead, as ssh-keygen loads it: the
 // parsers check it as any other key, but [KRL.IsRevoked] already reports
 // every key and certificate it cannot parse as revoked.
+//
+// Where hybrid ML-DSA-44 and Ed25519 keys are not supported (see
+// [github.com/hiddeco/sshsig]), [ParseKeyList] rejects a list that holds
+// one and [ParseBinary] a KRL with a section for one as CA. A file that
+// gains such an entry is then rejected as a whole, with every revocation
+// in it: update every verifier before adding one, and treat a parse error
+// as fatal.
 //
 // [OpenSSH KRL format]: https://github.com/openssh/openssh-portable/blob/V_10_3_P1/PROTOCOL.krl
 package krl

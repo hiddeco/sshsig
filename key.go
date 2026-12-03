@@ -15,15 +15,17 @@ const skFieldsLen = 5
 
 var (
 	// ErrUnsupportedKeyType is returned for a key of a type or size that
-	// ssh-keygen does not accept for signatures, and for a certificate of
-	// such a key or from such a certificate authority. ssh-keygen accepts
-	// Ed25519, ECDSA (P-256, P-384, P-521) and RSA keys of 1024 bits or
-	// more, their security key types and their certificates; it refuses
-	// DSA, which is limited to SHA-1, and ML-DSA. A key that
-	// golang.org/x/crypto/ssh does not parse is reported as
-	// ErrMalformedSignature instead: an RSA key over 16384 bits, a
-	// certificate from a DSA certificate authority, and one from an ML-DSA
-	// certificate authority before Go 1.27.
+	// ssh-keygen does not accept for signatures or this package does not
+	// support, and for a certificate of such a key or from such a
+	// certificate authority. ssh-keygen accepts Ed25519, ECDSA (P-256,
+	// P-384, P-521) and RSA keys of 1024 bits or more, their security key
+	// types and their certificates; it refuses DSA, which is limited to
+	// SHA-1, and ML-DSA. For hybrid ML-DSA-44 and Ed25519 keys, see the
+	// package documentation. A key that golang.org/x/crypto/ssh does not
+	// parse is reported as ErrMalformedSignature instead: an RSA key over
+	// 16384 bits, a certificate from a DSA certificate authority, one from
+	// an ML-DSA certificate authority before Go 1.27, and one from a
+	// hybrid certificate authority.
 	ErrUnsupportedKeyType = errors.New("unsupported key type")
 
 	// ErrUnsupportedSignatureFormat is returned when the signature algorithm
@@ -125,18 +127,26 @@ func checkKey(k ssh.PublicKey, role string) error {
 // error if it cannot be parsed, or an error wrapping [ErrUnsupportedKeyType]
 // if it is of a type this package does not support.
 func plainKeyType(pub ssh.PublicKey) (string, error) {
-	if cert, ok := pub.(*ssh.Certificate); ok && (cert.Key == nil || cert.SignatureKey == nil) {
-		return "", errors.New("incomplete certificate: missing key or signature key")
+	if cert, ok := pub.(*ssh.Certificate); ok {
+		if cert.Key == nil || cert.SignatureKey == nil {
+			return "", errors.New("incomplete certificate: missing key or signature key")
+		}
+		if err := keyalgo.CheckCertificate(cert); err != nil {
+			return "", fmt.Errorf("%w: %w", ErrUnsupportedKeyType, err)
+		}
 	}
 	b := pub.Marshal()
 	if err := checkKeyType(b); err != nil {
 		return "", err
 	}
-	p, err := ssh.ParsePublicKey(b)
+	p, err := keyalgo.ParsePublicKey(b)
 	if err != nil {
 		return "", fmt.Errorf("parse %q public key: %w", pub.Type(), err)
 	}
 	if cert, ok := p.(*ssh.Certificate); ok {
+		if err := keyalgo.CheckCertificate(cert); err != nil {
+			return "", fmt.Errorf("%w: %w", ErrUnsupportedKeyType, err)
+		}
 		if err := checkKey(cert.SignatureKey, "certificate authority"); err != nil {
 			return "", err
 		}

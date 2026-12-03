@@ -1,14 +1,19 @@
 package sshsig
 
 import (
+	"bytes"
 	"encoding/pem"
+	"net"
 	"os"
-	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/ssh/agent"
 
+	"github.com/hiddeco/sshsig/allowedsigners"
+	"github.com/hiddeco/sshsig/internal/composite"
 	"github.com/hiddeco/sshsig/internal/sshkeygen"
 )
 
@@ -164,24 +169,128 @@ func TestParity_Verify(t *testing.T) {
 	}
 }
 
-// TestParity_HybridMLDSA checks a signature by an ML-DSA-44 and Ed25519
-// hybrid key, made by ssh-keygen 10.6 over parityMessage in
-// parityNamespace. OpenSSH 10.6 enabled the key type; sshsig does not
-// support it.
+// TestParity_HybridMLDSA checks signatures that ssh-keygen makes with a
+// hybrid ML-DSA-44 and Ed25519 key, with a certificate of one, and with a
+// certificate from one. ssh-keygen accepts each with
+// “ssh-keygen -Y check-novalidate” and “ssh-keygen -Y verify”. Verify and
+// VerifyAllowed accept the first; Unarmor refuses the certificates. It
+// needs OpenSSH 10.6, which enabled the key type, and Go 1.27:
+// TestHybridMLDSA checks the refusal before.
 func TestParity_HybridMLDSA(t *testing.T) {
-	const stricter = "a signature by a hybrid ML-DSA key is refused"
-	b, err := os.ReadFile(filepath.Join("testdata", "mldsa44-ed25519.sig"))
-	require.NoError(t, err)
-	_, err = Unarmor(b)
-	require.ErrorIs(t, err, ErrUnsupportedKeyType)
-
-	// Before 10.6, ssh-keygen refuses the key type too: there is no
-	// difference to check.
 	r := sshkeygen.New(t)
-	if major, minor := r.Version(); major < 10 || (major == 10 && minor < 6) {
-		return
+	r.SkipBefore(10, 6)
+	if !composite.Supported() {
+		t.Skip("hybrid ML-DSA keys are not supported")
 	}
-	path := r.WriteFile("sig", b)
+	hybrid, _ := r.GenerateKey("hybrid", "mldsa44-ed25519")
+	hybridCA, _ := r.GenerateKey("hybrid-ca", "mldsa44-ed25519")
+	edCA, _ := r.GenerateKey("ed-ca", "ed25519")
+	ed, _ := r.GenerateKey("ed", "ed25519")
+	// pubLine returns the public key line of the key at priv.
+	pubLine := func(priv string) string {
+		b, err := os.ReadFile(priv + ".pub")
+		require.NoError(t, err)
+		return strings.TrimSpace(string(b))
+	}
+	// certify certifies the key at priv for principal "a@x" with the CA
+	// at caPriv, and returns the path to sign with. x/crypto parses
+	// neither certificate, so Runner.SignCert cannot be used.
+	certify := func(caPriv, priv string) string {
+		_, stderr, code := r.Run(nil, "-q", "-s", caPriv, "-I", "id", "-n", "a@x", priv+".pub")
+		require.Equal(t, 0, code, stderr)
+		return priv + "-cert.pub"
+	}
+
+	tests := []struct {
+		name string
+		// key is the private key or certificate to sign with.
+		key string
+		// allowed is the allowed signers entry, without the principal.
+		allowed string
+		// err is the error Unarmor refuses the signature with.
+		err error
+		// stricter, if not empty, describes the difference where sshsig
+		// refuses a signature ssh-keygen accepts.
+		stricter string
+	}{
+		{
+			name:    "hybrid key",
+			key:     hybrid,
+			allowed: pubLine(hybrid),
+		},
+		{
+			name:     "certificate of a hybrid key",
+			key:      certify(edCA, hybrid),
+			allowed:  "cert-authority " + pubLine(edCA),
+			err:      ErrUnsupportedKeyType,
+			stricter: "certificates of hybrid keys are not supported",
+		},
+		{
+			name:     "certificate from a hybrid CA",
+			key:      certify(hybridCA, ed),
+			allowed:  "cert-authority " + pubLine(hybridCA),
+			err:      ErrMalformedSignature,
+			stricter: "certificates from hybrid CAs are not supported",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sigPath := r.Sign(tt.key, parityNamespace, parityMessage)
+			allowed := "a@x " + tt.allowed + "\n"
+			allowedPath := r.WriteFile("allowed_signers", []byte(allowed))
+			// ssh-keygen accepts every signature here, even where sshsig
+			// is stricter.
+			stdout, stderr, code := r.Run(parityMessage, "-Y", "check-novalidate", "-n", parityNamespace, "-s", sigPath)
+			assert.Equal(t, 0, code, "ssh-keygen -Y check-novalidate (%s): %s", tt.stricter, stdout+stderr)
+			stdout, stderr, code = r.Run(parityMessage, "-Y", "verify", "-f", allowedPath, "-I", "a@x",
+				"-n", parityNamespace, "-s", sigPath)
+			assert.Equal(t, 0, code, "ssh-keygen -Y verify (%s): %s", tt.stricter, stdout+stderr)
+
+			b, err := os.ReadFile(sigPath)
+			require.NoError(t, err)
+			sig, err := Unarmor(b)
+			if tt.err != nil {
+				assert.ErrorIs(t, err, tt.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.NoError(t, Verify(bytes.NewReader(parityMessage), sig, sig.PublicKey, sig.HashAlgorithm, parityNamespace))
+			list, err := allowedsigners.ParseAll(strings.NewReader(allowed), nil)
+			require.NoError(t, err)
+			res, err := VerifyAllowed(bytes.NewReader(parityMessage), sig, VerifyOptions{
+				AllowedSigners: list,
+				Principal:      "a@x",
+				Namespace:      parityNamespace,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, "a@x", res.Principal)
+		})
+	}
+}
+
+// TestParity_HybridMLDSAAgent checks Sign with an SSH agent that holds a
+// hybrid ML-DSA-44 and Ed25519 key made by ssh-keygen, the way a Go
+// program signs with one: x/crypto cannot load the private key. ssh-keygen
+// accepts the signature, and Verify accepts it with the key the Signature
+// holds. It needs OpenSSH 10.6 and hybrid key support.
+func TestParity_HybridMLDSAAgent(t *testing.T) {
+	r := sshkeygen.New(t)
+	r.SkipBefore(10, 6)
+	if !composite.Supported() {
+		t.Skip("hybrid ML-DSA keys are not supported")
+	}
+	priv, _ := r.GenerateKey("hybrid", "mldsa44-ed25519")
+	conn, err := net.Dial("unix", r.StartAgent(priv))
+	require.NoError(t, err)
+	t.Cleanup(func() { conn.Close() })
+	signers, err := agent.NewClient(conn).Signers()
+	require.NoError(t, err)
+	require.Len(t, signers, 1)
+
+	sig, err := Sign(bytes.NewReader(parityMessage), signers[0], HashSHA512, parityNamespace)
+	require.NoError(t, err)
+	assert.NoError(t, Verify(bytes.NewReader(parityMessage), sig, sig.PublicKey, HashSHA512, parityNamespace))
+	path := r.WriteFile("agent.sig", Armor(sig))
 	stdout, stderr, code := r.Run(parityMessage, "-Y", "check-novalidate", "-n", parityNamespace, "-s", path)
-	assert.Equal(t, 0, code, "stricter (%s): ssh-keygen accepts: %s", stricter, stdout+stderr)
+	assert.Equal(t, 0, code, "ssh-keygen -Y check-novalidate: %s", stdout+stderr)
 }

@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/hiddeco/sshsig/internal/keyalgo"
 )
 
 var (
@@ -88,7 +90,7 @@ func (s Signature) publicKeyBytes() []byte {
 	// The encodings differ, because the parsed one is not canonical, or
 	// because PublicKey was replaced or changed since.
 	raw := []byte(s.publicKey)
-	if p, err := ssh.ParsePublicKey(raw); err == nil && bytes.Equal(p.Marshal(), b) {
+	if p, err := keyalgo.ParsePublicKey(raw); err == nil && bytes.Equal(p.Marshal(), b) {
 		return raw
 	}
 	return b
@@ -120,7 +122,9 @@ func (s Signature) Marshal() []byte {
 //     namespace contains a NUL byte.
 //   - [ErrUnsupportedKeyType] if the key, or the key or certificate
 //     authority of a certificate, is of a type or size ssh-keygen does not
-//     accept, such as DSA, ML-DSA or RSA under 1024 bits.
+//     accept, such as DSA, ML-DSA or RSA under 1024 bits, or if the key is
+//     a certificate of a hybrid ML-DSA-44 and Ed25519 key, or such a key
+//     where it is not supported (see the package documentation).
 //   - [ErrUnsupportedSignatureFormat] if the signature algorithm is not
 //     allowed for the key, e.g. "ssh-rsa" (SHA-1) for an RSA key, or does
 //     not match the key type.
@@ -153,7 +157,7 @@ func ParseSignature(b []byte) (*Signature, error) {
 	if err := checkKeyType([]byte(sig.PublicKey)); err != nil {
 		return nil, err
 	}
-	pub, err := ssh.ParsePublicKey([]byte(sig.PublicKey))
+	pub, err := keyalgo.ParsePublicKey([]byte(sig.PublicKey))
 	if err != nil {
 		return nil, fmt.Errorf("%w: public key: %w", ErrMalformedSignature, err)
 	}

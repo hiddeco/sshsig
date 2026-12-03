@@ -7,6 +7,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/hiddeco/sshsig/internal/keyalgo"
 	"github.com/hiddeco/sshsig/internal/sshcert"
 )
 
@@ -60,7 +61,9 @@ var (
 //     not match the key type.
 //   - [ErrUnsupportedKeyType] if the key, or the key or certificate
 //     authority of a certificate, is of a type or size ssh-keygen does not
-//     accept, such as DSA, ML-DSA or RSA under 1024 bits.
+//     accept, such as DSA, ML-DSA or RSA under 1024 bits, or if the key is
+//     a certificate of or from a hybrid ML-DSA-44 and Ed25519 key, or such
+//     a key where it is not supported (see the package documentation).
 //   - [ErrInvalidCertificate] if sig.PublicKey is a certificate whose
 //     signature by its certificate authority does not verify, or whose type
 //     is neither [ssh.UserCert] nor [ssh.HostCert].
@@ -100,6 +103,16 @@ func Verify(m io.Reader, sig *Signature, pub ssh.PublicKey, h HashAlgorithm, nam
 		return fmt.Errorf("%w: %w", ErrMalformedSignature, err)
 	}
 
+	// The fingerprints marshal both keys, which panics for a certificate of
+	// a key x/crypto has no certificate type for.
+	for _, k := range []ssh.PublicKey{sig.PublicKey, pub} {
+		if cert, ok := k.(*ssh.Certificate); ok {
+			if err := keyalgo.CheckCertificate(cert); err != nil {
+				return fmt.Errorf("%w: %w", ErrUnsupportedKeyType, err)
+			}
+		}
+	}
+
 	// Check that the public key in the signature matches the public key used to
 	// verify the signature. If this is e.g. tricked into a hash collision, it
 	// will still be caught by the verification.
@@ -133,7 +146,16 @@ func Verify(m io.Reader, sig *Signature, pub ssh.PublicKey, h HashAlgorithm, nam
 	}
 	mh := hf.Sum(nil)
 
-	if err := pub.Verify(signedData{
+	// x/crypto does not parse hybrid ML-DSA keys, so one it made, such as an
+	// SSH agent's, cannot verify. Verify with the key as parsed here: the
+	// fingerprint check ties its encoding to pub.
+	verifier := pub
+	if keyalgo.IsComposite(pub) {
+		if verifier, err = keyalgo.ParsePublicKey(pub.Marshal()); err != nil {
+			return fmt.Errorf("%w: public key: %w", ErrMalformedSignature, err)
+		}
+	}
+	if err := verifier.Verify(signedData{
 		Namespace:     namespace,
 		HashAlgorithm: h.String(),
 		Hash:          string(mh),
@@ -149,7 +171,7 @@ func Verify(m io.Reader, sig *Signature, pub ssh.PublicKey, h HashAlgorithm, nam
 // certificate's encoding as described on [Signature].
 func checkCertificate(sig *Signature) error {
 	b := sig.publicKeyBytes()
-	p, err := ssh.ParsePublicKey(b)
+	p, err := keyalgo.ParsePublicKey(b)
 	if err != nil {
 		return fmt.Errorf("%w: public key: %w", ErrMalformedSignature, err)
 	}

@@ -3,8 +3,10 @@ package sshkeygen
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,8 +14,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/hiddeco/sshsig/internal/keyalgo"
 )
 
 // ParityVersion is the oldest OpenSSH release the parity tests support;
@@ -126,6 +131,17 @@ func newRunner(t testing.TB, env environment) *Runner {
 // Version returns the major and minor version of the OpenSSH in use.
 func (r *Runner) Version() (major, minor int) { return r.major, r.minor }
 
+// SkipBefore skips the test if the OpenSSH in use is older than
+// major.minor. Unlike [New], it also skips with
+// SSHSIG_OPENSSH_REQUIRED=1, as CI runs the parity tests against
+// [ParityVersion] as well.
+func (r *Runner) SkipBefore(major, minor int) {
+	r.t.Helper()
+	if r.major < major || (r.major == major && r.minor < minor) {
+		r.t.Skipf("OpenSSH %d.%d is older than %d.%d", r.major, r.minor, major, minor)
+	}
+}
+
 // WriteFile writes data to name inside [Runner.Dir] and returns its path.
 func (r *Runner) WriteFile(name string, data []byte) (path string) {
 	r.t.Helper()
@@ -186,7 +202,16 @@ func (r *Runner) readPub(path string) ssh.PublicKey {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	pub, _, _, _, err := ssh.ParseAuthorizedKey(b)
+	// keyalgo parses the hybrid ML-DSA keys x/crypto does not.
+	fields := strings.Fields(string(b))
+	if len(fields) < 2 {
+		r.t.Fatalf("parse %s: not a public key line", path)
+	}
+	blob, err := base64.StdEncoding.DecodeString(fields[1])
+	if err != nil {
+		r.t.Fatalf("parse %s: %v", path, err)
+	}
+	pub, err := keyalgo.ParsePublicKey(blob)
 	if err != nil {
 		r.t.Fatalf("parse %s: %v", path, err)
 	}
@@ -221,6 +246,82 @@ func (r *Runner) SignCert(caPrivPath, pubPath, keyID string, principals []string
 		r.t.Fatalf("%s is not a certificate", certPath)
 	}
 	return certPath, c
+}
+
+// StartAgent starts the ssh-agent of the same OpenSSH, adds the private
+// keys at privPaths with its ssh-add, and returns the agent's socket. The
+// agent stops when the test ends.
+//
+// It skips the test when that OpenSSH has no ssh-agent or ssh-add, or the
+// agent cannot listen, e.g. in a sandbox that forbids Unix sockets. With
+// SSHSIG_OPENSSH_REQUIRED=1, it fails it instead.
+func (r *Runner) StartAgent(privPaths ...string) (sock string) {
+	r.t.Helper()
+	unavailable := func(format string, args ...any) {
+		r.t.Helper()
+		if os.Getenv("SSHSIG_OPENSSH_REQUIRED") == "1" {
+			r.t.Fatalf(format, args...)
+		}
+		r.t.Skipf(format, args...)
+	}
+	bin := filepath.Dir(r.bin)
+	agentBin, addBin := filepath.Join(bin, "ssh-agent"), filepath.Join(bin, "ssh-add")
+	for _, b := range []string{agentBin, addBin} {
+		if _, err := os.Stat(b); err != nil {
+			unavailable("%s not found next to ssh-keygen: %v", filepath.Base(b), err)
+		}
+	}
+
+	// macOS limits a Unix socket path to 104 bytes, which the TempDir of a
+	// test with a long name exceeds.
+	dir, err := os.MkdirTemp("", "sshsig-agent")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.t.Cleanup(func() { os.RemoveAll(dir) })
+	sock = filepath.Join(dir, "s")
+
+	var stderr bytes.Buffer
+	agent := exec.Command(agentBin, "-D", "-a", sock)
+	agent.Stderr = &stderr
+	if err := agent.Start(); err != nil {
+		r.t.Fatalf("start ssh-agent: %v", err)
+	}
+	exited := make(chan struct{})
+	go func() {
+		_ = agent.Wait()
+		close(exited)
+	}()
+	r.t.Cleanup(func() {
+		_ = agent.Process.Kill()
+		<-exited
+	})
+
+	// The socket file exists from bind, before the agent listens: wait
+	// until a connection succeeds.
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		if conn, err := net.Dial("unix", sock); err == nil {
+			conn.Close()
+			break
+		}
+		select {
+		case <-exited:
+			unavailable("ssh-agent cannot listen: %s", strings.TrimSpace(stderr.String()))
+		case <-time.After(10 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			r.t.Fatal("ssh-agent did not listen in time")
+		}
+	}
+
+	for _, p := range privPaths {
+		add := exec.Command(addBin, p)
+		add.Env = append(os.Environ(), "SSH_AUTH_SOCK="+sock)
+		if out, err := add.CombinedOutput(); err != nil {
+			r.t.Fatalf("ssh-add %s: %v: %s", filepath.Base(p), err, out)
+		}
+	}
+	return sock
 }
 
 // GenerateKRL builds a KRL named name from spec lines. When supplied,
