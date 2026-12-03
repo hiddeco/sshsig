@@ -7,6 +7,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/hiddeco/sshsig/internal/keyalgo"
+	"github.com/hiddeco/sshsig/internal/sshcert"
 )
 
 // skFieldsLen is the length of the flags (1 byte) and counter (4 bytes) of
@@ -25,7 +26,7 @@ var (
 	// parse is reported as ErrMalformedSignature instead: an RSA key over
 	// 16384 bits, a certificate from a DSA certificate authority, one from
 	// an ML-DSA certificate authority before Go 1.27, and one from a
-	// hybrid certificate authority.
+	// hybrid certificate authority where hybrid keys are not supported.
 	ErrUnsupportedKeyType = errors.New("unsupported key type")
 
 	// ErrUnsupportedSignatureFormat is returned when the signature algorithm
@@ -128,14 +129,17 @@ func checkKey(k ssh.PublicKey, role string) error {
 // if it is of a type this package does not support.
 func plainKeyType(pub ssh.PublicKey) (string, error) {
 	if cert, ok := pub.(*ssh.Certificate); ok {
-		if cert.Key == nil || cert.SignatureKey == nil {
+		if cert == nil || cert.Key == nil || cert.SignatureKey == nil {
 			return "", errors.New("incomplete certificate: missing key or signature key")
 		}
 		if err := keyalgo.CheckCertificate(cert); err != nil {
 			return "", fmt.Errorf("%w: %w", ErrUnsupportedKeyType, err)
 		}
 	}
-	b := pub.Marshal()
+	b, err := sshcert.MarshalKey(pub)
+	if err != nil {
+		return "", err
+	}
 	if err := checkKeyType(b); err != nil {
 		return "", err
 	}
@@ -143,10 +147,7 @@ func plainKeyType(pub ssh.PublicKey) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("parse %q public key: %w", pub.Type(), err)
 	}
-	if cert, ok := p.(*ssh.Certificate); ok {
-		if err := keyalgo.CheckCertificate(cert); err != nil {
-			return "", fmt.Errorf("%w: %w", ErrUnsupportedKeyType, err)
-		}
+	if cert, ok := sshcert.Of(p); ok {
 		if err := checkKey(cert.SignatureKey, "certificate authority"); err != nil {
 			return "", err
 		}
@@ -156,4 +157,41 @@ func plainKeyType(pub ssh.PublicKey) (string, error) {
 		return "", err
 	}
 	return p.Type(), nil
+}
+
+// CertificateOf returns the certificate pub is, and reports whether it is
+// one. It is a type assertion to [*ssh.Certificate], except for two kinds
+// of key:
+//
+//   - A certificate of a hybrid ML-DSA-44 and Ed25519 key
+//     ("ssh-mldsa44-ed25519-cert"), such as the public key of a [Signature]
+//     or an allowed signers entry, which golang.org/x/crypto/ssh cannot
+//     represent as an *ssh.Certificate. CertificateOf returns a copy of its
+//     fields, whose Key is the hybrid key. Read its fields only: its
+//     Type, Marshal and SignCert methods panic, as golang.org/x/crypto/ssh
+//     has no certificate type for the key.
+//   - A key in another type that holds a certificate in its wire encoding,
+//     such as a key from an SSH agent. CertificateOf parses it.
+//
+// It reports false for a key that is not a certificate, and for one it
+// cannot parse, such as a certificate of or from a hybrid key where these
+// keys are not supported (see the package documentation).
+//
+// The result may share fields with pub: do not modify it.
+//
+// Code that looks into certificates, such as a [VerifyOptions.IsRevoked]
+// function that revokes by serial or key ID, should use CertificateOf
+// rather than a type assertion.
+func CertificateOf(pub ssh.PublicKey) (*ssh.Certificate, bool) {
+	if pub == nil {
+		return nil, false
+	}
+	if cert, ok := sshcert.Of(pub); ok {
+		return cert, cert != nil
+	}
+	p, err := keyalgo.ParsePublicKey(pub.Marshal())
+	if err != nil {
+		return nil, false
+	}
+	return sshcert.Of(p)
 }

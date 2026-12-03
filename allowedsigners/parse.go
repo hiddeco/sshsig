@@ -292,11 +292,10 @@ func cutBlank(s string) (before, after string, found bool) {
 // checkKey refuses a key ssh-keygen refuses on a line: a key type other
 // than those of [keyalgo.Allowed], an RSA key outside
 // [keyalgo.RSAMinBits] to [keyalgo.RSAMaxBits] bits or with a negative
-// modulus, and a certificate whose key or CA key is either, or is a
-// hybrid ML-DSA-44 and Ed25519 key ([keyalgo.CheckCertificate]), or whose
-// CA signature over blob, its encoding on the line, does not verify.
+// modulus, and a certificate whose key or CA key is either, or whose CA
+// signature over blob, its encoding on the line, does not verify.
 func checkKey(key ssh.PublicKey, blob []byte) error {
-	cert, ok := key.(*ssh.Certificate)
+	cert, ok := sshcert.Of(key)
 	if !ok {
 		return checkPlainKey(key)
 	}

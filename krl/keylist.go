@@ -92,7 +92,7 @@ func parseListedKey(declared string, blob []byte) (ssh.PublicKey, error) {
 		}
 		return nil, fmt.Errorf("%w: %v", ErrMalformed, err)
 	}
-	if cert, ok := key.(*ssh.Certificate); ok {
+	if cert, ok := sshcert.Of(key); ok {
 		if err := keyalgo.CheckCertificate(cert); err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrUnsupported, err)
 		}

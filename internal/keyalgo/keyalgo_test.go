@@ -42,10 +42,12 @@ func TestAllowedCert(t *testing.T) {
 	}
 	for _, name := range []string{
 		"", ssh.KeyAlgoED25519, ssh.InsecureCertAlgoDSAv01, ssh.CertAlgoMLDSA44v01Go,
-		ssh.CertAlgoRSASHA256v01, composite.KeyAlgoMLDSA44Ed25519 + "-cert",
+		ssh.CertAlgoRSASHA256v01,
 	} {
 		assert.False(t, AllowedCert(name), name)
 	}
+	// Composite keys need ML-DSA, from Go 1.27.
+	assert.Equal(t, composite.Supported(), AllowedCert(composite.CertAlgoMLDSA44Ed25519))
 }
 
 // rsaKey parses an RSA public key with modulus n and exponent 65537.

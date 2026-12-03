@@ -11,6 +11,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/hiddeco/sshsig/internal/composite"
+	"github.com/hiddeco/sshsig/internal/sshcert"
 )
 
 // RSA modulus sizes, in bits, that ssh-keygen accepts for a signing key
@@ -23,8 +24,9 @@ const (
 // allowed maps the plain public key types ssh-keygen accepts to their
 // certificate types. DSA, which ssh-keygen no longer supports, and
 // ML-DSA, which it does not support, are left out. So is
-// [composite.KeyAlgoMLDSA44Ed25519], which [Allowed] handles, as its
-// certificates are not supported.
+// [composite.KeyAlgoMLDSA44Ed25519], which [Allowed] and [AllowedCert]
+// handle, as it is supported only where [composite.Supported] reports
+// true.
 var allowed = map[string]string{
 	ssh.KeyAlgoRSA:        ssh.CertAlgoRSAv01,
 	ssh.KeyAlgoECDSA256:   ssh.CertAlgoECDSA256v01,
@@ -57,14 +59,27 @@ func Allowed(name string) bool {
 
 // AllowedCert reports whether name is the certificate type of a type
 // [Allowed] accepts.
-func AllowedCert(name string) bool { return allowedCerts[name] }
+func AllowedCert(name string) bool {
+	if name == composite.CertAlgoMLDSA44Ed25519 {
+		return composite.Supported()
+	}
+	return allowedCerts[name]
+}
 
 // ParsePublicKey parses a public key in SSH wire format like
-// [ssh.ParsePublicKey], but parses a [composite.KeyAlgoMLDSA44Ed25519] key
-// with [composite.ParsePublicKey] if [composite.Supported] reports true.
+// [ssh.ParsePublicKey], but, where [composite.Supported] reports true,
+// parses a [composite.KeyAlgoMLDSA44Ed25519] key with
+// [composite.ParsePublicKey], and a certificate of or from one with
+// [sshcert.ParseHybrid]. Use [sshcert.Of] for the fields of a
+// certificate: one of a hybrid key is not an [*ssh.Certificate].
 func ParsePublicKey(b []byte) (ssh.PublicKey, error) {
-	if composite.Supported() && wireName(b) == composite.KeyAlgoMLDSA44Ed25519 {
-		return composite.ParsePublicKey(b)
+	if composite.Supported() {
+		if wireName(b) == composite.KeyAlgoMLDSA44Ed25519 {
+			return composite.ParsePublicKey(b)
+		}
+		if sshcert.IsHybrid(b) {
+			return sshcert.ParseHybrid(b)
+		}
 	}
 	return ssh.ParsePublicKey(b)
 }
@@ -95,24 +110,32 @@ func wireName(b []byte) string {
 	return key.Name
 }
 
-// CheckCertificate returns an error if cert certifies, or is signed by, a
-// [composite.KeyAlgoMLDSA44Ed25519] key, as [IsComposite] reports it.
-// Such certificates are refused with any Go version, even if
-// golang.org/x/crypto/ssh comes to parse them. It checks the key types
-// only: callers check the keys with [CheckKey].
+// CheckCertificate returns an error if cert, which a caller may have
+// built, certifies or is signed by a [composite.KeyAlgoMLDSA44Ed25519]
+// key, as [IsComposite] reports it, where [composite.Supported] reports
+// false. It checks the key types only: callers check the keys with
+// [CheckKey].
 //
-// Every function that checks a certificate must call it before anything
-// marshals the certificate: [ssh.Certificate.Marshal] panics for a
-// certificate of such a key.
+// Every function that takes a certificate a caller built must call it,
+// and encode the certificate with [sshcert.Marshal], not
+// [ssh.Certificate.Marshal], which panics for a certificate of a hybrid
+// key.
 func CheckCertificate(cert *ssh.Certificate) error {
+	if composite.Supported() {
+		return nil
+	}
 	if cert.Key != nil && IsComposite(cert.Key) {
-		return fmt.Errorf("certificate of a %q key", composite.KeyAlgoMLDSA44Ed25519)
+		return fmt.Errorf("certificate of a %q key: %w", composite.KeyAlgoMLDSA44Ed25519, errHybridUnsupported)
 	}
 	if cert.SignatureKey != nil && IsComposite(cert.SignatureKey) {
-		return fmt.Errorf("certificate from a %q certificate authority", composite.KeyAlgoMLDSA44Ed25519)
+		return fmt.Errorf("certificate from a %q certificate authority: %w", composite.KeyAlgoMLDSA44Ed25519, errHybridUnsupported)
 	}
 	return nil
 }
+
+// errHybridUnsupported says why hybrid keys are refused where
+// [composite.Supported] reports false.
+var errHybridUnsupported = fmt.Errorf("%w: hybrid ML-DSA keys need Go 1.27 or later, outside the FIPS 140-3 Go Cryptographic Module v1.0.0", errors.ErrUnsupported)
 
 // ErrMalformed is returned by [CheckKey] for a key ssh-keygen refuses as
 // malformed rather than for its type or size: an RSA key whose modulus is

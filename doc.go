@@ -30,21 +30,21 @@
 //     parsers skip such keys, which
 //     [github.com/hiddeco/sshsig/krl.KRL.IsRevoked] reports as revoked, but
 //     reject a file listing a certificate of or from such a key.
-//   - Hybrid ML-DSA-44 and Ed25519 keys ("ssh-mldsa44-ed25519"), which
-//     ssh-keygen accepts from OpenSSH 10.6, are supported from Go 1.27,
-//     but not with the FIPS 140-3 Go Cryptographic Module v1.0.0. Where
-//     they are not, [ParseSignature] and [Sign] reject such a key, the
-//     allowed signers parser rejects an entry for one,
-//     [github.com/hiddeco/sshsig/krl.ParseKeyList] rejects a list that
-//     holds one, [github.com/hiddeco/sshsig/krl.ParseBinary] rejects a
-//     KRL with a section for one as CA, and
+//   - Hybrid ML-DSA-44 and Ed25519 keys ("ssh-mldsa44-ed25519"), their
+//     certificates ("ssh-mldsa44-ed25519-cert") and certificates from CAs
+//     with such keys, which ssh-keygen accepts from OpenSSH 10.6, are
+//     supported from Go 1.27, but not with the FIPS 140-3 Go Cryptographic
+//     Module v1.0.0. Where they are not, [ParseSignature] and [Sign]
+//     reject such a key or certificate, [Verify],
+//     [github.com/hiddeco/sshsig/allowedsigners.List.Authorize] and
+//     [github.com/hiddeco/sshsig/allowedsigners.List.FindPrincipals]
+//     reject such a certificate a caller built, the allowed signers parser
+//     rejects an entry for one, [github.com/hiddeco/sshsig/krl.ParseKeyList]
+//     rejects a list that holds one,
+//     [github.com/hiddeco/sshsig/krl.ParseBinary] rejects a KRL with a
+//     section for one as CA, and
 //     [github.com/hiddeco/sshsig/krl.KRL.IsRevoked] reports one as
 //     revoked. See the section on hybrid ML-DSA keys below.
-//   - Certificates of hybrid ML-DSA-44 and Ed25519 keys
-//     ("ssh-mldsa44-ed25519-cert") and certificates from such a CA, which
-//     ssh-keygen accepts from OpenSSH 10.6, are rejected with any Go
-//     version, and [github.com/hiddeco/sshsig/krl.KRL.IsRevoked] reports
-//     one as revoked.
 //   - [Sign], [ParseSignature] and [Verify] reject namespaces containing a
 //     NUL byte, including a single trailing NUL byte, which ssh-keygen
 //     ignores.
@@ -72,15 +72,28 @@
 // Hybrid ML-DSA-44 and Ed25519 keys are accepted in the encoding of
 // draft-ietf-sshm-composite-sigs-01, which OpenSSH 10.6 uses. A signature
 // by one verifies only if both its ML-DSA-44 and its Ed25519 signature do.
-// Allowed signers entries that list such a key as a signer, rejected where
-// these keys are not supported, authorize their principals once they are,
-// such as after moving to Go 1.27. [Sign] accepts a signer of such a key,
-// such as an SSH agent.
+// Allowed signers entries that list such a key as a signer or trust one
+// as a CA, rejected where these keys are not supported, authorize their
+// principals once they are, such as after moving to Go 1.27. [Sign]
+// accepts a signer of such a key, or of a certificate of or from one, such
+// as an SSH agent.
+//
+// Certificates of hybrid keys and from hybrid CAs are accepted wherever
+// other certificates are. golang.org/x/crypto/ssh cannot represent a
+// certificate of a hybrid key as an [*ssh.Certificate], so
+// [Signature.PublicKey] and allowed signers entries hold one in another
+// type. Code that finds certificates by type assertion, such as a
+// [VerifyOptions.IsRevoked] function that revokes by serial or key ID,
+// takes it for a plain key and so misses its revocation: use
+// [CertificateOf].
 //
 // golang.org/x/crypto/ssh does not parse these keys. Use [VerifyAllowed],
 // or pass [Verify] the key of an allowed signers entry. Pass it the key of
 // a signature only after comparing its fingerprint with that of a key you
-// trust. To refuse these keys, check the type of the signature's key.
+// trust. To refuse these keys, check the type of the signature's key and,
+// for a certificate, the types of the Key and SignatureKey that
+// [CertificateOf] returns: a certificate from a hybrid CA has the type of
+// its key, such as "ssh-ed25519-cert-v01@openssh.com".
 //
 // [PROTOCOL.sshsig]: https://github.com/openssh/openssh-portable/blob/V_9_2_P1/PROTOCOL.sshsig
 package sshsig

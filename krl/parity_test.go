@@ -931,12 +931,10 @@ func TestParity_HybridMLDSA(t *testing.T) {
 			notRevoked: []string{other + ".pub"},
 		},
 		{
-			// x/crypto does not parse a certificate from a hybrid CA, and
-			// IsRevoked fails closed.
-			name:     "KRL revoking a serial from a hybrid CA",
-			file:     r.GenerateKRL("serials", []string{"serial: 7"}, hybridCA+".pub"),
-			revoked:  []string{serial7},
-			stricter: []string{serial8},
+			name:       "KRL revoking a serial from a hybrid CA",
+			file:       r.GenerateKRL("serials", []string{"serial: 7"}, hybridCA+".pub"),
+			revoked:    []string{serial7},
+			notRevoked: []string{serial8},
 		},
 	}
 	for _, tt := range tests {
