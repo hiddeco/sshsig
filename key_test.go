@@ -201,7 +201,11 @@ func keyTypeCases() []keyTypeCase {
 			key:  cert(ed, rsa(2048, e65537, ssh.KeyAlgoRSASHA256)),
 			err:  nil,
 		},
-		{"certificate from rsa 2048 bits CA, ssh-rsa", cert(ed, rsa(2048, e65537, ssh.KeyAlgoRSA)), nil},
+		{
+			name: "certificate from rsa 2048 bits CA, ssh-rsa",
+			key:  cert(ed, rsa(2048, e65537, ssh.KeyAlgoRSA)),
+			err:  inFIPSMode(ErrUnsupportedSignatureFormat),
+		},
 		{"certificate from rsa 16384 bits CA", cert(ed, rsa(16384, e65537, ssh.KeyAlgoRSASHA512)), nil},
 		{
 			name: "certificate from rsa 1023 bits CA",

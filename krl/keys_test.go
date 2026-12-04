@@ -116,11 +116,31 @@ func testRSA(t testing.TB, bits int, algo string) ssh.Signer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	as, err := ssh.NewSignerWithAlgorithms(s.(ssh.AlgorithmSigner), []string{algo})
-	if err != nil {
-		t.Fatal(err)
+	return algoSigner{s, k, algo}
+}
+
+// algoSigner signs with algo. The Sign method of a signer from
+// [ssh.NewSignerWithAlgorithms] ignores its algorithms, and signs with
+// "ssh-rsa" for an RSA key. algoSigner makes an "ssh-rsa" signature with
+// [rsa], as [ssh] makes none in FIPS 140-3 mode. It is not an
+// [ssh.AlgorithmSigner], so that [ssh.Certificate.SignCert] signs with
+// algo too.
+type algoSigner struct {
+	ssh.Signer
+	k    *rsa.PrivateKey
+	algo string
+}
+
+func (s algoSigner) Sign(rand io.Reader, data []byte) (*ssh.Signature, error) {
+	if s.algo != ssh.KeyAlgoRSA {
+		return s.Signer.(ssh.AlgorithmSigner).SignWithAlgorithm(rand, data, s.algo)
 	}
-	return as
+	h := sha1.Sum(data)
+	sig, err := rsa.SignPKCS1v15(rand, s.k, crypto.SHA1, h[:])
+	if err != nil {
+		return nil, err
+	}
+	return &ssh.Signature{Format: ssh.KeyAlgoRSA, Blob: sig}, nil
 }
 
 // rsaExpSigner is a 2048-bit RSA signer with any exponent, which

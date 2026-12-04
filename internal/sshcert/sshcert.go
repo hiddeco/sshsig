@@ -6,6 +6,7 @@ package sshcert
 
 import (
 	"bytes"
+	"crypto/fips140"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -13,12 +14,23 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+// ErrFIPSAlgorithm is wrapped by the error of [VerifySignature] for an
+// "ssh-rsa" (SHA-1) signature by an RSA CA that does not verify in FIPS
+// 140-3 mode ([fips140.Enabled]), where [ssh] refuses to verify such
+// signatures. It says nothing about whether the certificate is authentic:
+// the signature cannot be checked.
+var ErrFIPSAlgorithm = errors.New(`sshcert: "ssh-rsa" (SHA-1) CA signature unsupported in FIPS 140-3 mode`)
+
 // VerifySignature verifies cert's CA signature over its original wire
 // encoding. The caller must pass the same blob used to parse cert with
 // [ssh.ParsePublicKey].
 //
 // The CA signs the bytes preceding the signature field. Verification uses
 // blob because [ssh.Certificate.Marshal] can encode those bytes differently.
+//
+// In FIPS 140-3 mode, the error for an "ssh-rsa" signature by an RSA CA
+// that does not verify wraps [ErrFIPSAlgorithm], and holds the text but
+// not the value of the error of [ssh.PublicKey.Verify].
 func VerifySignature(cert *ssh.Certificate, blob []byte) error {
 	if cert.SignatureKey == nil || cert.Signature == nil {
 		return errors.New("sshcert: certificate is not signed")
@@ -33,6 +45,9 @@ func VerifySignature(cert *ssh.Certificate, blob []byte) error {
 		return errors.New("sshcert: certificate blob does not end in its signature")
 	}
 	if err := cert.SignatureKey.Verify(blob[:len(blob)-n], cert.Signature); err != nil {
+		if fips140.Enabled() && cert.SignatureKey.Type() == ssh.KeyAlgoRSA && cert.Signature.Format == ssh.KeyAlgoRSA {
+			return fmt.Errorf("%w: %v", ErrFIPSAlgorithm, err)
+		}
 		return fmt.Errorf("sshcert: CA signature: %w", err)
 	}
 	return nil

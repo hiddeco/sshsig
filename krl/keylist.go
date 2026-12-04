@@ -3,6 +3,7 @@ package krl
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -107,6 +108,9 @@ func parseListedKey(declared string, blob []byte) (ssh.PublicKey, error) {
 		}
 		// The CA signed the original encoding, which may be non-canonical.
 		if err := sshcert.VerifySignature(cert, blob); err != nil {
+			if errors.Is(err, sshcert.ErrFIPSAlgorithm) {
+				return nil, fmt.Errorf("%w: %v", ErrUnsupported, err)
+			}
 			return nil, fmt.Errorf("%w: %v", ErrMalformed, err)
 		}
 		return cert.Key, nil

@@ -65,11 +65,12 @@ var knownCriticalOptions = map[string]bool{
 // trusts its CA. For a CA entry, the certificate must be a user certificate,
 // contain principal literally, and be valid at t. The certificate's end time
 // is exclusive. Authorize checks the CA signature over the canonical
-// certificate encoding and rejects unrecognized critical options. Where
-// hybrid ML-DSA-44 and Ed25519 keys are not supported (see
-// [github.com/hiddeco/sshsig]), it rejects a certificate of or from one
-// with [ErrCertificateRejected], also wrapping [ErrStricter] if ssh-keygen
-// may accept it: a valid user certificate for principal from a CA an entry
+// certificate encoding and rejects unrecognized critical options. In FIPS
+// 140-3 mode it rejects a certificate whose RSA CA signed with "ssh-rsa",
+// and where hybrid ML-DSA-44 and Ed25519 keys are not supported (see
+// [github.com/hiddeco/sshsig]) a certificate of or from one, with
+// [ErrCertificateRejected], also wrapping [ErrStricter] if ssh-keygen may
+// accept it: a valid user certificate for principal from a CA an entry
 // trusts for principal and namespace.
 //
 // Use [github.com/hiddeco/sshsig.Verify] to check a message signature, or
@@ -259,8 +260,9 @@ func certWindow(cert *ssh.Certificate, t time.Time) error {
 // [ErrValidityAmbiguous] if that entry's validity depends on the UTC offset
 // used to interpret a bound. It returns [ErrCertificateRejected] if the
 // certificate's CA signature fails verification over the canonical encoding,
-// or if it is a certificate of or from a hybrid ML-DSA-44 and Ed25519 key
-// where these keys are not supported.
+// if its RSA CA signed with "ssh-rsa" in FIPS 140-3 mode, or if it is a
+// certificate of or from a hybrid ML-DSA-44 and Ed25519 key where these
+// keys are not supported.
 func (l List) FindPrincipals(key ssh.PublicKey, t time.Time) ([]string, error) {
 	if key == nil {
 		return nil, fmt.Errorf("%w: no key", ErrPrincipalNotFound)

@@ -2,12 +2,16 @@ package allowedsigners
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/fips140"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha1"
 	"encoding/binary"
 	"errors"
+	"io"
 	"math/big"
 	"strings"
 	"testing"
@@ -156,6 +160,43 @@ func goListKeys(t testing.TB) *listKeys {
 	n := new(big.Int).Lsh(big.NewInt(1), 1023)
 	n.Add(n, big.NewInt(1))
 	return newListKeys(t, keys, ca, rsaBlobE(n, 1<<25+1))
+}
+
+// sha1Signer signs as an RSA key with "ssh-rsa" (SHA-1), with [rsa]:
+// [ssh] makes no such signature in FIPS 140-3 mode.
+type sha1Signer struct {
+	k   *rsa.PrivateKey
+	pub ssh.PublicKey
+}
+
+func (s sha1Signer) PublicKey() ssh.PublicKey { return s.pub }
+
+func (s sha1Signer) Sign(rand io.Reader, data []byte) (*ssh.Signature, error) {
+	h := sha1.Sum(data)
+	sig, err := rsa.SignPKCS1v15(rand, s.k, crypto.SHA1, h[:])
+	if err != nil {
+		return nil, err
+	}
+	return &ssh.Signature{Format: ssh.KeyAlgoRSA, Blob: sig}, nil
+}
+
+// sha1CACert returns a certificate for "a@x" whose RSA CA signed it with
+// "ssh-rsa", and the CA's "type base64" form.
+func sha1CACert(t testing.TB) (ssh.PublicKey, string) {
+	t.Helper()
+	k, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	pub, err := ssh.NewPublicKey(&k.PublicKey)
+	require.NoError(t, err)
+	key, _ := testKey(t)
+	c := &ssh.Certificate{
+		Key:             key,
+		CertType:        ssh.UserCert,
+		ValidPrincipals: []string{"a@x"},
+		ValidBefore:     ssh.CertTimeInfinity,
+	}
+	require.NoError(t, c.SignCert(rand.Reader, sha1Signer{k, pub}))
+	return c, keyLine(pub.Type(), pub.Marshal())
 }
 
 // rsaBlobE encodes an RSA public key with modulus n and exponent e.
@@ -1091,6 +1132,19 @@ func TestAuthorize_Errors(t *testing.T) {
 		assert.ErrorIs(t, err, ErrStricter)
 		assert.Equal(t, 1, strings.Count(err.Error(), "allowedsigners: "), "prefix once in %q", err)
 	})
+	t.Run("ssh-rsa CA signature", func(t *testing.T) {
+		cert, ca := sha1CACert(t)
+		e, err := k.list(t, "a@x cert-authority "+ca, nil).Authorize(cert, "a@x", "file", at)
+		if !fips140.Enabled() {
+			require.NoError(t, err)
+			assert.Equal(t, 1, e.Line)
+			return
+		}
+		// golang.org/x/crypto/ssh does not verify it in FIPS 140-3 mode.
+		assert.ErrorIs(t, err, ErrCertificateRejected)
+		assert.ErrorIs(t, err, ErrStricter)
+		assert.Nil(t, e)
+	})
 	t.Run("nil key", func(t *testing.T) {
 		_, err := k.list(t, "* {signer}", nil).Authorize(nil, "a@x", "file", at)
 		assert.ErrorIs(t, err, ErrPrincipalNotFound)
@@ -1478,6 +1532,18 @@ func TestFindPrincipals(t *testing.T) {
 		c.Signature = &sig
 		_, err := k.list(t, "* cert-authority {ca}", nil).FindPrincipals(&c, time.Time{})
 		assert.ErrorIs(t, err, ErrCertificateRejected)
+	})
+	t.Run("ssh-rsa CA signature", func(t *testing.T) {
+		cert, ca := sha1CACert(t)
+		got, err := k.list(t, "a@x cert-authority "+ca, nil).FindPrincipals(cert, time.Time{})
+		if !fips140.Enabled() {
+			require.NoError(t, err)
+			assert.Equal(t, []string{"a@x"}, got)
+			return
+		}
+		// golang.org/x/crypto/ssh does not verify it in FIPS 140-3 mode.
+		assert.ErrorIs(t, err, ErrCertificateRejected)
+		assert.Nil(t, got)
 	})
 	t.Run("nil key", func(t *testing.T) {
 		_, err := k.list(t, "* {signer}", nil).FindPrincipals(nil, time.Time{})

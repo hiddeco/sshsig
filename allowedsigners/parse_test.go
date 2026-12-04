@@ -6,6 +6,7 @@ package allowedsigners
 
 import (
 	"crypto/ed25519"
+	"crypto/fips140"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
@@ -552,6 +553,18 @@ func TestParse(t *testing.T) {
 			assertEntry(t, &want, e)
 		})
 	}
+	t.Run("certificate key from an ssh-rsa CA signature", func(t *testing.T) {
+		cert, _ := sha1CACert(t)
+		e, _, err := Parse([]byte("a@x "+keyLine(cert.Type(), cert.Marshal())+"\n"), nil)
+		if !fips140.Enabled() {
+			require.NoError(t, err)
+			assertEntry(t, &Entry{Principals: []string{"a@x"}}, e)
+			return
+		}
+		// golang.org/x/crypto/ssh does not verify it in FIPS 140-3 mode.
+		assert.ErrorIs(t, err, ErrMalformedEntry)
+		assert.Nil(t, e)
+	})
 }
 
 // assertEntry compares e with want, comparing keys by encoding and times

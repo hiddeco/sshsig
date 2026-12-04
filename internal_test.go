@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/fips140"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha512"
@@ -142,6 +143,9 @@ func TestSignatureFormat_RSA(t *testing.T) {
 				{ssh.KeyAlgoRSASHA512, nil},
 			} {
 				t.Run(tt.format, func(t *testing.T) {
+					if tt.format == ssh.KeyAlgoRSA {
+						skipSSHRSAInFIPSMode(t)
+					}
 					algo := HashSHA512
 					sd := signedDataFor(t, algo, testNamespace, testMessage)
 
@@ -269,6 +273,7 @@ func TestVerify_WithoutNamespace(t *testing.T) {
 }
 
 func TestSign_SignerIgnoresAlgorithm(t *testing.T) {
+	skipSSHRSAInFIPSMode(t)
 	testMessage := []byte("It's just a flesh wound.")
 
 	pk, err := rsa.GenerateKey(rand.Reader, 1024)
@@ -391,6 +396,27 @@ func TestUnparseablePublicKey(t *testing.T) {
 		}, pub, HashSHA512, "file")
 		assert.ErrorIs(t, err, ErrMalformedSignature)
 	})
+}
+
+// skipSSHRSAInFIPSMode skips t in FIPS 140-3 mode ([fips140.Enabled]),
+// where [ssh] neither makes nor verifies "ssh-rsa" (SHA-1) signatures.
+// The "rsa 2048 bits, ssh-rsa" case of [keyTypeCases] still checks that
+// such a signature is refused, as it signs without x/crypto.
+func skipSSHRSAInFIPSMode(t *testing.T) {
+	t.Helper()
+	if fips140.Enabled() {
+		t.Skip(`golang.org/x/crypto/ssh neither makes nor verifies "ssh-rsa" signatures in FIPS 140-3 mode`)
+	}
+}
+
+// inFIPSMode returns v in FIPS 140-3 mode ([fips140.Enabled]), and the
+// zero value otherwise.
+func inFIPSMode[T any](v T) T {
+	if fips140.Enabled() {
+		return v
+	}
+	var zero T
+	return zero
 }
 
 // signedDataFor returns the data a signature of the message is made over.

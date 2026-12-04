@@ -45,6 +45,23 @@
 //     section for one as CA, and
 //     [github.com/hiddeco/sshsig/krl.KRL.IsRevoked] reports one as
 //     revoked. See the section on hybrid ML-DSA keys below.
+//   - In FIPS 140-3 mode ([crypto/fips140.Enabled]), for example in a
+//     program built with GOFIPS140=v1.0.0, which turns the mode on by
+//     default, or run with GODEBUG=fips140=on, certificates whose RSA CA
+//     signed with "ssh-rsa" (SHA-1), which ssh-keygen accepts, are
+//     refused: [golang.org/x/crypto/ssh] does not verify such signatures.
+//     [Verify] returns an error wrapping [ErrUnsupportedSignatureFormat],
+//     [github.com/hiddeco/sshsig/allowedsigners.List.Authorize] one
+//     wrapping [github.com/hiddeco/sshsig/allowedsigners.ErrCertificateRejected]
+//     and [github.com/hiddeco/sshsig/allowedsigners.ErrStricter],
+//     [github.com/hiddeco/sshsig/allowedsigners.List.FindPrincipals] one
+//     wrapping allowedsigners.ErrCertificateRejected, the allowed signers
+//     parser rejects an entry for one, and
+//     [github.com/hiddeco/sshsig/krl.ParseKeyList] rejects a list that
+//     holds one with an error wrapping
+//     [github.com/hiddeco/sshsig/krl.ErrUnsupported]. As the signature
+//     cannot be checked, these errors say nothing about whether the
+//     certificate is authentic.
 //   - [Sign], [ParseSignature] and [Verify] reject namespaces containing a
 //     NUL byte, including a single trailing NUL byte, which ssh-keygen
 //     ignores.

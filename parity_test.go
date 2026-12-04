@@ -48,6 +48,7 @@ type parityCase struct {
 const (
 	stricterExponent = "an RSA exponent over 24 bits is refused"
 	stricterPresence = "a security key signature without the user-presence flag is refused"
+	stricterSHA1CA   = `an "ssh-rsa" CA signature is refused in FIPS 140-3 mode`
 )
 
 // keyTypeStricter are the keyTypeCases that Verify refuses and ssh-keygen
@@ -68,6 +69,8 @@ var keyTypeStricter = map[string]string{
 	// Security key CA signatures without the flag.
 	"certificate from sk-ed25519 CA, flags 0": stricterPresence,
 	"certificate from sk-ecdsa CA, flags 0":   stricterPresence,
+	// An "ssh-rsa" CA signature, in FIPS 140-3 mode.
+	"certificate from rsa 2048 bits CA, ssh-rsa": inFIPSMode(stricterSHA1CA),
 }
 
 // keyTypeVaries are the keyTypeStricter cases that ssh-keygen accepts

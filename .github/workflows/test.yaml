@@ -95,6 +95,51 @@ jobs:
       - name: Test
         run: SSHSIG_OPENSSH_REQUIRED=1 make test
 
+  # FIPS 140-3 mode restricts what x/crypto and the library can do, e.g.
+  # SHA-1 and, with the v1.0.0 module, ML-DSA. Nothing ran the tests in
+  # that mode, so the whole suite runs there, with the parity tests
+  # against the latest release.
+  fips:
+    name: FIPS 140-3 ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The frozen module, which has no ML-DSA.
+          - name: module v1.0.0
+            gofips140: v1.0.0
+          # FIPS mode with the module of the Go release.
+          - name: mode
+            godebug: fips140=on
+
+    steps:
+      - name: Install Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.x
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build OpenSSH
+        uses: ./.github/actions/openssh
+        with:
+          version: 10.6p2
+          sha256: muRIcgkM8vBrPPn/FH5/FvMJZxNAdj7S+ZJIOYrinVs=
+
+      - name: Print SSH version
+        run: ssh -V
+
+      - name: Test
+        env:
+          GOFIPS140: ${{ matrix.gofips140 }}
+          GODEBUG: ${{ matrix.godebug }}
+        run: SSHSIG_OPENSSH_REQUIRED=1 make vet test
+
   # An early warning for releases newer than the matrix above. It runs
   # only on the schedule and on request, so it never blocks a pull
   # request.
