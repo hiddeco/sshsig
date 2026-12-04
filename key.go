@@ -40,10 +40,7 @@ var (
 func checkSignature(pub ssh.PublicKey, sig *ssh.Signature) error {
 	keyType, err := plainKeyType(pub)
 	if err != nil {
-		if errors.Is(err, ErrUnsupportedKeyType) {
-			return err
-		}
-		return fmt.Errorf("%w: %w", ErrMalformedSignature, err)
+		return err
 	}
 	return checkSignatureForType(keyType, sig)
 }
@@ -103,14 +100,15 @@ func checkKeyType(b []byte) error {
 // checkKey returns an error if k, the parsed plain key or CA key of a
 // signature as named by role, is of a type or size ssh-keygen does not
 // accept, wrapping [ErrUnsupportedKeyType], or is an RSA key with a negative
-// modulus, which ssh-keygen refuses as malformed.
+// modulus, which ssh-keygen refuses as malformed, wrapping
+// [ErrMalformedSignature].
 func checkKey(k ssh.PublicKey, role string) error {
 	err := keyalgo.CheckKey(k, keyalgo.RSAMinBits)
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, keyalgo.ErrMalformed):
-		return fmt.Errorf("%s: %w", role, err)
+		return fmt.Errorf("%w: %s: %w", ErrMalformedSignature, role, err)
 	case !keyalgo.Allowed(k.Type()):
 		return fmt.Errorf("%w %q for %s", ErrUnsupportedKeyType, k.Type(), role)
 	default:
@@ -125,12 +123,16 @@ func checkKey(k ssh.PublicKey, role string) error {
 // pub is parsed from its wire format first, as it may hold a certificate
 // without being an [*ssh.Certificate] (e.g. a key of an SSH agent), or
 // report a type that does not match its contents. plainKeyType returns an
-// error if it cannot be parsed, or an error wrapping [ErrUnsupportedKeyType]
-// if it is of a type this package does not support.
+// error wrapping [ErrMalformedSignature] if it cannot be encoded or parsed,
+// or one wrapping [ErrUnsupportedKeyType] if it is of a type or size this
+// package does not support.
 func plainKeyType(pub ssh.PublicKey) (string, error) {
+	if pub == nil {
+		return "", fmt.Errorf("%w: no public key", ErrMalformedSignature)
+	}
 	if cert, ok := pub.(*ssh.Certificate); ok {
 		if cert == nil || cert.Key == nil || cert.SignatureKey == nil {
-			return "", errors.New("incomplete certificate: missing key or signature key")
+			return "", fmt.Errorf("%w: incomplete certificate: missing key or signature key", ErrMalformedSignature)
 		}
 		if err := keyalgo.CheckCertificate(cert); err != nil {
 			return "", fmt.Errorf("%w: %w", ErrUnsupportedKeyType, err)
@@ -138,14 +140,14 @@ func plainKeyType(pub ssh.PublicKey) (string, error) {
 	}
 	b, err := sshcert.MarshalKey(pub)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w: %w", ErrMalformedSignature, err)
 	}
 	if err := checkKeyType(b); err != nil {
 		return "", err
 	}
 	p, err := keyalgo.ParsePublicKey(b)
 	if err != nil {
-		return "", fmt.Errorf("parse %q public key: %w", pub.Type(), err)
+		return "", fmt.Errorf("%w: parse %q public key: %w", ErrMalformedSignature, pub.Type(), err)
 	}
 	if cert, ok := sshcert.Of(p); ok {
 		if err := checkKey(cert.SignatureKey, "certificate authority"); err != nil {

@@ -348,7 +348,13 @@ func TestUnparseablePublicKey(t *testing.T) {
 
 	t.Run("Sign", func(t *testing.T) {
 		got, err := Sign(unreadable{t}, keySigner{t, pub}, HashSHA512, "file")
-		assert.ErrorContains(t, err, "parse")
+		assert.ErrorIs(t, err, ErrMalformedSignature)
+		assert.Nil(t, got)
+	})
+
+	t.Run("signer without a public key", func(t *testing.T) {
+		got, err := Sign(unreadable{t}, keySigner{t, nil}, HashSHA512, "file")
+		assert.ErrorIs(t, err, ErrMalformedSignature)
 		assert.Nil(t, got)
 	})
 
@@ -362,7 +368,7 @@ func TestUnparseablePublicKey(t *testing.T) {
 		cert := newCert(t, lyingKey{rsaPub, ssh.KeyAlgoED25519})
 
 		got, err := Sign(unreadable{t}, keySigner{t, cert}, HashSHA512, "file")
-		assert.Error(t, err)
+		assert.ErrorIs(t, err, ErrMalformedSignature)
 		assert.Nil(t, got)
 
 		err = Verify(unreadable{t}, &Signature{
@@ -373,18 +379,6 @@ func TestUnparseablePublicKey(t *testing.T) {
 			Signature:     &ssh.Signature{Format: ssh.KeyAlgoRSA},
 		}, cert, HashSHA512, "file")
 		assert.ErrorIs(t, err, ErrMalformedSignature)
-	})
-
-	t.Run("incomplete certificate", func(t *testing.T) {
-		_, pk, err := ed25519.GenerateKey(rand.Reader)
-		assert.NoError(t, err)
-		signer, err := ssh.NewSignerFromKey(pk)
-		assert.NoError(t, err)
-		cert := &ssh.Certificate{Key: signer.PublicKey()}
-
-		got, err := Sign(unreadable{t}, keySigner{t, cert}, HashSHA512, "file")
-		assert.ErrorContains(t, err, "incomplete certificate")
-		assert.Nil(t, got)
 	})
 
 	t.Run("Verify", func(t *testing.T) {

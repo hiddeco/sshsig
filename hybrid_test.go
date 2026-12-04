@@ -286,8 +286,8 @@ func TestHybridMLDSACertificateSigners(t *testing.T) {
 						assert.ErrorIs(t, err, ErrUnsupportedKeyType)
 					} else {
 						// Like an RSA key over 16384 bits, which x/crypto
-						// cannot parse either, with no sentinel.
-						assert.Error(t, err)
+						// cannot parse either.
+						assert.ErrorIs(t, err, ErrMalformedSignature)
 					}
 					return
 				}
@@ -421,14 +421,8 @@ func TestCertificateValuesRefused(t *testing.T) {
 					HashAlgorithm: HashSHA512, Signature: &ssh.Signature{Format: ssh.KeyAlgoED25519}}
 				assert.ErrorIs(t, Verify(unreadable{t}, sig, c.trusted, HashSHA512, "file"), c.want)
 			}
-			// Sign wraps no sentinel for a key it cannot encode or parse,
-			// only for one of a type it refuses.
 			_, err := Sign(unreadable{t}, fixedSigner{pub: tt.cert}, HashSHA512, "file")
-			if errVerify == ErrUnsupportedKeyType {
-				assert.ErrorIs(t, err, ErrUnsupportedKeyType)
-			} else {
-				assert.Error(t, err)
-			}
+			assert.ErrorIs(t, err, errVerify)
 
 			list, err := allowedsigners.ParseAll(strings.NewReader("a@x cert-authority "+string(ssh.MarshalAuthorizedKey(ed))), nil)
 			require.NoError(t, err)
