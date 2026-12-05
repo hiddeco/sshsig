@@ -13,10 +13,16 @@ on:
     - cron: '55 5 * * 1-5'
   workflow_dispatch:
 
+# A newer push to a pull request supersedes the runs of the previous one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   versions:
     name: Go ${{ matrix.go-version }} (${{ matrix.platform }})
     runs-on: ${{ matrix.platform }}
+    timeout-minutes: 30
     permissions:
       contents: read
 
@@ -27,13 +33,15 @@ jobs:
         platform: [ubuntu-latest, macos-latest, windows-latest]
 
     steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Install Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ matrix.go-version }}
-
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Run fmt and vet
         run: make fmt vet
@@ -45,11 +53,17 @@ jobs:
         run: ssh -V
 
       - name: Test
+        # macOS ships its own ssh-keygen, built with LibreSSL against the
+        # macOS libc, and its version follows the runner image. The parity
+        # tests must run against it, not skip.
+        env:
+          SSHSIG_OPENSSH_REQUIRED: ${{ matrix.platform == 'macos-latest' && '1' || '' }}
         run: make test
 
   openssh-parity:
     name: OpenSSH ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     permissions:
       contents: read
 
@@ -68,22 +82,19 @@ jobs:
             os: ubuntu-latest
             version: 10.6p2
             sha256: muRIcgkM8vBrPPn/FH5/FvMJZxNAdj7S+ZJIOYrinVs=
-          # The runner's own ssh-keygen, built with LibreSSL against the
-          # macOS libc. Its version follows the runner image.
-          - name: macOS system (LibreSSL)
-            os: macos-latest
 
     steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Install Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: 1.27.x
 
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
       - name: Build OpenSSH
-        if: matrix.version != ''
         uses: ./.github/actions/openssh
         with:
           version: ${{ matrix.version }}
@@ -102,6 +113,7 @@ jobs:
   fips:
     name: FIPS 140-3 ${{ matrix.name }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
 
@@ -117,13 +129,15 @@ jobs:
             godebug: fips140=on
 
     steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Install Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: 1.27.x
-
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build OpenSSH
         uses: ./.github/actions/openssh
@@ -147,17 +161,20 @@ jobs:
     name: OpenSSH latest release
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
 
     steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Install Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: 1.27.x
-
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Select latest portable OpenSSH release
         id: latest
