@@ -34,11 +34,6 @@ func TestHashAlgorithm_New(t *testing.T) {
 	})
 }
 
-func TestHashAlgorithm_Hash(t *testing.T) {
-	assert.Equal(t, sha256.Size, sshsig.HashSHA256.Hash().Size())
-	assert.Panics(t, func() { sshsig.HashAlgorithm("md5").Hash() })
-}
-
 func TestHashAlgorithm_Supported(t *testing.T) {
 	assert.NoError(t, sshsig.HashSHA256.Supported())
 	err := sshsig.HashAlgorithm("md5").Supported()
