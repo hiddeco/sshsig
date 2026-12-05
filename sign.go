@@ -106,7 +106,7 @@ func (s Signature) publicKeyBytes() []byte {
 	// The encodings differ, because the parsed one is not canonical, or
 	// because PublicKey was replaced or changed since.
 	raw := []byte(s.publicKey)
-	if p, err := ssh.ParsePublicKey(raw); err == nil && bytes.Equal(p.Marshal(), b) {
+	if bytes.Equal(sshcert.Canonical(raw), b) {
 		return raw
 	}
 	return b

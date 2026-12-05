@@ -60,6 +60,9 @@ var knownCriticalOptions = map[string]bool{
 // namespace at t. A zero t means the current time. [Entry] validity bounds
 // are inclusive.
 //
+// A key that only holds a wire encoding, such as an SSH agent's, is treated as
+// the key or certificate it encodes, whichever way it is encoded.
+//
 // A certificate can match an entry that lists the certificate itself or
 // trusts its CA. For a CA entry, the certificate must be a user certificate,
 // contain principal literally, and be valid at t. The certificate's end time
@@ -87,6 +90,7 @@ func (l List) Authorize(key ssh.PublicKey, principal, namespace string, t time.T
 	if t.IsZero() {
 		t = time.Now()
 	}
+	key = sshcert.Parse(key)
 	// Authorize matches none of these names, but ssh-keygen may.
 	var refusedName string
 	switch {
@@ -253,6 +257,8 @@ func certWindow(cert *ssh.Certificate, t time.Time) error {
 // “ssh-keygen -Y find-principals” would print for the first applicable entry.
 // The results can include wildcard or negated patterns and empty strings.
 // Pass a candidate to [List.Authorize] to check whether key may sign as it.
+// A key that only holds a wire encoding is treated as the key or certificate it
+// encodes, as [List.Authorize] does.
 //
 // FindPrincipals returns [ErrPrincipalNotFound] if no entry applies or
 // the first applicable entry produces no output. It returns
@@ -269,6 +275,7 @@ func (l List) FindPrincipals(key ssh.PublicKey, t time.Time) ([]string, error) {
 	if t.IsZero() {
 		t = time.Now()
 	}
+	key = sshcert.Parse(key)
 	cert, isCert := key.(*ssh.Certificate)
 	blob, err := sshcert.MarshalKey(key)
 	if err != nil {
@@ -454,5 +461,5 @@ func sameKey(a, b ssh.PublicKey) bool {
 // built that cannot be encoded matches nothing.
 func sameBlob(k ssh.PublicKey, blob []byte) bool {
 	b, err := sshcert.MarshalKey(k)
-	return err == nil && bytes.Equal(b, blob)
+	return err == nil && bytes.Equal(sshcert.Canonical(b), sshcert.Canonical(blob))
 }

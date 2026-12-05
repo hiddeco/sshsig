@@ -86,3 +86,35 @@ func MarshalKey(pub ssh.PublicKey) ([]byte, error) {
 	}
 	return pub.Marshal(), nil
 }
+
+// Canonical returns the encoding of the public key b encodes as
+// [golang.org/x/crypto/ssh] writes it: b parsed and marshalled again. A key
+// or certificate that is not canonically encoded, as an SSH agent keeps
+// it, then equals the same key encoded canonically. It returns b if
+// x/crypto cannot parse it, as it cannot parse a hybrid key where these
+// are not supported: callers refuse such a key when they parse it.
+func Canonical(b []byte) []byte {
+	if p, err := ssh.ParsePublicKey(b); err == nil {
+		return p.Marshal()
+	}
+	return b
+}
+
+// Parse returns pub as [ssh.ParsePublicKey] parses its wire encoding, so a
+// key that only holds a wire encoding, such as an SSH agent's, is the
+// certificate or key it encodes. It returns pub if it is an
+// [*ssh.Certificate], or cannot be encoded or parsed.
+func Parse(pub ssh.PublicKey) ssh.PublicKey {
+	if _, ok := pub.(*ssh.Certificate); ok {
+		return pub
+	}
+	b, err := MarshalKey(pub)
+	if err != nil {
+		return pub
+	}
+	p, err := ssh.ParsePublicKey(b)
+	if err != nil {
+		return pub
+	}
+	return p
+}

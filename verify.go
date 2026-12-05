@@ -70,8 +70,9 @@ var (
 //     ML-DSA-44 and Ed25519 key where these keys are not supported (see
 //     the package documentation). A certificate that
 //     [golang.org/x/crypto/ssh] cannot parse, such as one from a DSA
-//     certificate authority or from an ML-DSA one before Go 1.27, is
-//     reported as [ErrMalformedSignature] instead.
+//     certificate authority, from an ML-DSA one before Go 1.27, or from a
+//     hybrid one where these keys are not supported, is reported as
+//     [ErrMalformedSignature] instead.
 //   - [ErrInvalidCertificate] if sig.PublicKey is a certificate whose
 //     signature by its certificate authority does not verify, or whose type
 //     is neither [ssh.UserCert] nor [ssh.HostCert].
@@ -122,7 +123,7 @@ func Verify(m io.Reader, sig *Signature, pub ssh.PublicKey, h HashAlgorithm, nam
 
 	// Check that the public key in the signature matches the public key used to
 	// verify the signature: the same key, whichever encoding either holds.
-	if !bytes.Equal(canonicalKey(pubKey), canonicalKey(sigKey)) {
+	if !bytes.Equal(sshcert.Canonical(pubKey), sshcert.Canonical(sigKey)) {
 		return ErrPublicKeyMismatch
 	}
 
@@ -188,15 +189,4 @@ func checkCertificate(sig *Signature) error {
 		return fmt.Errorf("%w: %w", ErrInvalidCertificate, err)
 	}
 	return nil
-}
-
-// canonicalKey returns the encoding of the public key b encodes as
-// [golang.org/x/crypto/ssh] writes it, or b if it cannot be parsed. A
-// certificate or key that is not canonically encoded, as an SSH agent keeps
-// it, then equals the same key encoded canonically.
-func canonicalKey(b []byte) []byte {
-	if p, err := ssh.ParsePublicKey(b); err == nil {
-		return p.Marshal()
-	}
-	return b
 }
