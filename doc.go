@@ -96,21 +96,11 @@
 // as an SSH agent.
 //
 // Certificates of hybrid keys and from hybrid CAs are accepted wherever
-// other certificates are. golang.org/x/crypto/ssh cannot represent a
-// certificate of a hybrid key as an [*ssh.Certificate], so
-// [Signature.PublicKey] and allowed signers entries hold one in another
-// type. Code that finds certificates by type assertion, such as a
-// [VerifyOptions.IsRevoked] function that revokes by serial or key ID,
-// takes it for a plain key and so misses its revocation: use
-// [CertificateOf].
-//
-// golang.org/x/crypto/ssh does not parse these keys. Use [VerifyAllowed],
-// or pass [Verify] the key of an allowed signers entry. Pass it the key of
-// a signature only after comparing its fingerprint with that of a key you
-// trust. To refuse these keys, check the type of the signature's key and,
-// for a certificate, the types of the Key and SignatureKey that
-// [CertificateOf] returns: a certificate from a hybrid CA has the type of
-// its key, such as "ssh-ed25519-cert-v01@openssh.com".
+// other certificates are, and are [*ssh.Certificate] values like any other.
+// To refuse hybrid keys, check the type of the signature's key and, for a
+// certificate, the types of its Key and SignatureKey: a certificate from a
+// hybrid CA has the type of its key, such as
+// "ssh-ed25519-cert-v01@openssh.com".
 //
 // [PROTOCOL.sshsig]: https://github.com/openssh/openssh-portable/blob/V_9_2_P1/PROTOCOL.sshsig
 package sshsig

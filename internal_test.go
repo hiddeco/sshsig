@@ -400,7 +400,7 @@ func TestUnparseablePublicKey(t *testing.T) {
 
 // skipSSHRSAInFIPSMode skips t in FIPS 140-3 mode ([fips140.Enabled]),
 // where [ssh] neither makes nor verifies "ssh-rsa" (SHA-1) signatures.
-// The "rsa 2048 bits, ssh-rsa" case of [keyTypeCases] still checks that
+// The "rsa 2048 bits, ssh-rsa" case of keyTypeCases still checks that
 // such a signature is refused, as it signs without x/crypto.
 func skipSSHRSAInFIPSMode(t *testing.T) {
 	t.Helper()

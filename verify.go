@@ -70,9 +70,8 @@ var (
 //     ML-DSA-44 and Ed25519 key where these keys are not supported (see
 //     the package documentation). A certificate that
 //     [golang.org/x/crypto/ssh] cannot parse, such as one from a DSA
-//     certificate authority, from an ML-DSA one before Go 1.27, or from a
-//     hybrid one where these keys are not supported, is reported as
-//     [ErrMalformedSignature] instead.
+//     certificate authority or from an ML-DSA one before Go 1.27, is
+//     reported as [ErrMalformedSignature] instead.
 //   - [ErrInvalidCertificate] if sig.PublicKey is a certificate whose
 //     signature by its certificate authority does not verify, or whose type
 //     is neither [ssh.UserCert] nor [ssh.HostCert].

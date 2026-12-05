@@ -66,7 +66,7 @@ func (k wireKey) Marshal() []byte                   { return k.blob }
 func (wireKey) Verify([]byte, *ssh.Signature) error { return errors.New("wireKey cannot verify") }
 
 // hybridTypeKey is a hybrid ML-DSA-44 and Ed25519 key in type and name
-// only, which needs no ML-DSA: x/crypto cannot marshal a certificate of it.
+// only, which needs no ML-DSA.
 type hybridTypeKey struct{}
 
 func (hybridTypeKey) Type() string { return ssh.KeyAlgoMLDSA44Ed25519 }

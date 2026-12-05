@@ -84,7 +84,8 @@ func ExampleVerifyAllowed_hybrid() {
 // This example revokes certificates by serial number in a
 // [sshsig.VerifyOptions.IsRevoked] function, as an application with its
 // own revocation list may. A certificate of a hybrid key is an
-// [*ssh.Certificate] like any other. Use [github.com/hiddeco/sshsig/krl.KRL.IsRevoked] for OpenSSH revocation
+// [*ssh.Certificate] like any other. Use
+// [github.com/hiddeco/sshsig/krl.KRL.IsRevoked] for OpenSSH revocation
 // files.
 func ExampleVerifyAllowed_revocation() {
 	b, err := os.ReadFile(filepath.Join("testdata", "hybrid", "allowed_signers"))
@@ -169,23 +170,19 @@ func ExampleVerify_refuseHybrid() {
 
 // This example verifies a signature against a hybrid ML-DSA-44 and Ed25519
 // key the application trusts, held as a public key line such as in a
-// ".pub" file. [golang.org/x/crypto/ssh] cannot parse such a key, so
-// [ssh.ParseAuthorizedKey] refuses its line: make it an allowed signers
-// entry by putting a principal in front, and parse that with
-// [allowedsigners.Parse]. To honour the options of an allowed signers
-// file, such as namespaces and validity periods, use
-// [sshsig.VerifyAllowed] instead. Hybrid keys need Go 1.27, outside the FIPS 140-3 Go
-// Cryptographic Module v1.0.0.
+// ".pub" file, which [ssh.ParseAuthorizedKey] parses like any other. To
+// honour the options of an allowed signers file, such as namespaces and
+// validity periods, use [sshsig.VerifyAllowed] instead. Hybrid keys need
+// Go 1.27, outside the FIPS 140-3 Go Cryptographic Module v1.0.0.
 func ExampleVerify_hybrid() {
 	line, err := os.ReadFile(filepath.Join("testdata", "hybrid", "bob.pub"))
 	if err != nil {
 		panic(err)
 	}
-	entry, _, err := allowedsigners.Parse(append([]byte("bob "), line...), nil)
+	trusted, _, _, _, err := ssh.ParseAuthorizedKey(line)
 	if err != nil {
 		panic(err)
 	}
-	trusted := entry.Key
 
 	sig := readHybridSig("mldsa44-ed25519.sig")
 	if err := sshsig.Verify(bytes.NewReader(hybridMessage), sig, trusted, sig.HashAlgorithm, "file"); err != nil {

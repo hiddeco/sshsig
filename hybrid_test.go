@@ -111,8 +111,7 @@ func TestHybridMLDSA(t *testing.T) {
 			errUnsupported: ErrUnsupportedKeyType,
 		},
 		{
-			// x/crypto does not parse the type, and package sshcert
-			// refuses a certificate that is only a key.
+			// x/crypto refuses a certificate that is only a key.
 			name:           "key relabelled as a certificate",
 			mutate:         func(p *hybridParts) { p.key = keyWith(ssh.CertAlgoMLDSA44Ed25519, key.Key) },
 			err:            ErrMalformedSignature,
@@ -196,9 +195,8 @@ func readHybridCertSig(t *testing.T, name string) []byte {
 // certificates of and from hybrid keys: Verify and VerifyAllowed accept
 // them, and refuse one whose CA signature is altered; the signature's key is
 // an *ssh.Certificate whose fields an IsRevoked function can read. Where
-// hybrid keys are not supported, each is refused: x/crypto parses no
-// certificate from a hybrid CA, and a certificate of a hybrid key is of a
-// type that is not supported.
+// hybrid keys are not supported, each is refused for its key type, as
+// x/crypto parses no certificate of or from a hybrid key.
 func TestHybridMLDSACertificates(t *testing.T) {
 	for name, keyID := range hybridCertSigs {
 		t.Run(name, func(t *testing.T) {

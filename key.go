@@ -118,7 +118,7 @@ func checkKey(k ssh.PublicKey, role string) error {
 	}
 }
 
-// plainKey is a public key checked by [parsePlainKey].
+// plainKey is a public key checked by parsePlainKey.
 type plainKey struct {
 	// keyType is the type of the key, or of the certified key of a
 	// certificate.
@@ -173,7 +173,7 @@ func parsePlainKey(pub ssh.PublicKey) (plainKey, error) {
 	return plainKey{keyType: p.Type(), parsed: top, wire: b}, nil
 }
 
-// plainKeyType returns the type of pub, as [parsePlainKey].
+// plainKeyType returns the type of pub, as parsePlainKey.
 func plainKeyType(pub ssh.PublicKey) (string, error) {
 	k, err := parsePlainKey(pub)
 	return k.keyType, err

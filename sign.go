@@ -47,23 +47,21 @@ func checkNamespace(namespace string) error {
 // or [Unarmor] instead to retrieve a Signature from a wire or armored (PEM)
 // format.
 //
-// A Signature returned by [ParseSignature] or [Unarmor] keeps the public
-// key exactly as it was encoded, which may differ from PublicKey.Marshal: a
+// A Signature returned by [ParseSignature], [Unarmor] or [Sign] keeps the
+// public key exactly as it was encoded, which may differ from PublicKey.Marshal: a
 // certificate can be signed by its certificate authority over an encoding
 // that [golang.org/x/crypto/ssh] does not write. [Signature.Marshal], and
 // the check of a certificate's signature in [Verify], use those bytes while
 // they still encode PublicKey. A Signature built by hand, or whose
 // PublicKey was replaced or changed since, uses PublicKey.Marshal instead.
 //
-// In a Signature returned by [ParseSignature] or [Unarmor], PublicKey is
-// an [*ssh.Certificate] for a certificate, except for a certificate of a
-// hybrid ML-DSA-44 and Ed25519 key ("ssh-mldsa44-ed25519-cert"), which
-// golang.org/x/crypto/ssh cannot represent: that is a value of an
-// unexported type whose Type method returns the certificate type. [Sign]
-// returns the key parsed from the signer's wire encoding, as it encoded it,
-// so a signer holding only a wire encoding, such as an SSH agent's, gets
-// the same types. Use [CertificateOf] to read the fields of any
-// certificate.
+// In a Signature returned by [ParseSignature], [Unarmor] or [Sign],
+// PublicKey is an [*ssh.Certificate] for a certificate. [Sign] returns a
+// copy of the signer's key parsed from its wire encoding, not the signer's
+// key itself, so a signer holding only a wire encoding, such as an SSH
+// agent's, gets the same types. Do not compare Signature values with ==: it
+// panics if PublicKey holds an uncomparable type, such as an Ed25519 key.
+// Compare the encodings of the keys instead.
 //
 // The encoding of a signature is not unique: the same signature can be
 // encoded in more than one way that [Verify] and ssh-keygen accept, e.g. an

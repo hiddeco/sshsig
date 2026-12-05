@@ -14,8 +14,8 @@ import (
 )
 
 // issue returns a user certificate of key for principal "a@x", signed by
-// ca. It encodes the certificate with sshcert.Marshal, as
-// Certificate.SignCert panics for a hybrid key.
+// ca. It encodes the certificate with sshcert.Marshal and signs the bytes
+// itself, so the CA key may be any signer.
 func issue(t *testing.T, key ssh.PublicKey, ca ssh.Signer) *ssh.Certificate {
 	t.Helper()
 	cert := &ssh.Certificate{
@@ -34,8 +34,7 @@ func issue(t *testing.T, key ssh.PublicKey, ca ssh.Signer) *ssh.Certificate {
 	return cert
 }
 
-// parsed returns cert as parsed from its wire format: a certificate of a
-// hybrid key is then not an *ssh.Certificate.
+// parsed returns cert as ssh.ParsePublicKey parses it from its wire format.
 func parsed(t *testing.T, cert *ssh.Certificate) ssh.PublicKey {
 	t.Helper()
 	b, err := sshcert.Marshal(cert)
