@@ -1,5 +1,3 @@
-//go:build go1.27
-
 package allowedsigners
 
 import (
@@ -12,8 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/hiddeco/sshsig/internal/compositetest"
-	"github.com/hiddeco/sshsig/internal/keyalgo"
 	"github.com/hiddeco/sshsig/internal/sshcert"
 )
 
@@ -44,7 +40,7 @@ func parsed(t *testing.T, cert *ssh.Certificate) ssh.PublicKey {
 	t.Helper()
 	b, err := sshcert.Marshal(cert)
 	require.NoError(t, err)
-	p, err := keyalgo.ParsePublicKey(b)
+	p, err := ssh.ParsePublicKey(b)
 	require.NoError(t, err)
 	return p
 }
@@ -67,9 +63,9 @@ func (s misnamedSigner) PublicKey() ssh.PublicKey { return misnamedKey{s.Signer.
 // signature does not verify or that a CA signed in an encoding ssh-keygen
 // refuses.
 func TestList_HybridCertificates(t *testing.T) {
-	hybridCA := compositetest.Generate(t)
+	hybridCA := compositeSigner(t)
 	edCA := testSigner(t)
-	hybrid := compositetest.Generate(t).PublicKey()
+	hybrid := compositeSigner(t).PublicKey()
 	ed := testSigner(t).PublicKey()
 
 	altered := issue(t, hybrid, hybridCA)
@@ -148,13 +144,4 @@ func TestList_HybridCertificates(t *testing.T) {
 			assert.Equal(t, []string{"a@x"}, principals)
 		})
 	}
-}
-
-// hybridOrPlain returns the key k wraps if it is a misnamedKey, so that
-// an allowed signers line names its real type.
-func hybridOrPlain(k ssh.PublicKey) ssh.PublicKey {
-	if m, ok := k.(misnamedKey); ok {
-		return m.PublicKey
-	}
-	return k
 }

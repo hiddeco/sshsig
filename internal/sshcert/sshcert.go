@@ -1,7 +1,7 @@
-// Package sshcert checks, parses and encodes OpenSSH certificates where
+// Package sshcert checks and encodes OpenSSH certificates where
 // [ssh.ParsePublicKey] and [ssh.Certificate.Marshal] fall short: it
-// verifies CA signatures over the encoding the CA signed, and handles
-// certificates of and from hybrid ML-DSA-44 and Ed25519 keys.
+// verifies CA signatures over the encoding the CA signed, and encodes
+// certificates without panicking.
 package sshcert
 
 import (
@@ -51,4 +51,38 @@ func VerifySignature(cert *ssh.Certificate, blob []byte) error {
 		return fmt.Errorf("sshcert: CA signature: %w", err)
 	}
 	return nil
+}
+
+// Marshal returns the wire encoding of cert, like Certificate.Marshal.
+// Instead of panicking, it returns an error for a nil cert, one without a
+// key or CA key, one whose key x/crypto has no certificate type for or cannot
+// encode, and one whose key reports a type other than the one its encoding
+// names: Certificate.Marshal would write the certificate under the type of
+// the key but the encoding of its fields, which ssh-keygen refuses.
+func Marshal(cert *ssh.Certificate) (b []byte, err error) {
+	if cert == nil || cert.Key == nil || cert.SignatureKey == nil {
+		return nil, errors.New("sshcert: incomplete certificate")
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			b, err = nil, fmt.Errorf("sshcert: cannot encode certificate: %v", r)
+		}
+	}()
+	var name struct {
+		Name string
+		Rest []byte `ssh:"rest"`
+	}
+	if ssh.Unmarshal(cert.Key.Marshal(), &name) != nil || name.Name != cert.Key.Type() {
+		return nil, fmt.Errorf("sshcert: %q key does not encode its type", cert.Key.Type())
+	}
+	return cert.Marshal(), nil
+}
+
+// MarshalKey returns the wire encoding of pub: pub.Marshal(), or
+// [Marshal] if pub is an [*ssh.Certificate].
+func MarshalKey(pub ssh.PublicKey) ([]byte, error) {
+	if cert, ok := pub.(*ssh.Certificate); ok {
+		return Marshal(cert)
+	}
+	return pub.Marshal(), nil
 }

@@ -1,5 +1,3 @@
-//go:build go1.27
-
 package krl
 
 import (
@@ -9,10 +7,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
-
-	"github.com/hiddeco/sshsig/internal/compositetest"
-	"github.com/hiddeco/sshsig/internal/keyalgo"
-	"github.com/hiddeco/sshsig/internal/sshcert"
 )
 
 // TestHybridMLDSACertificates checks that IsRevoked matches certificates
@@ -20,9 +14,9 @@ import (
 // key ID and key revocations that apply to them, given in wire format,
 // as from an SSH agent, as parsed, or as built by a caller.
 func TestHybridMLDSACertificates(t *testing.T) {
-	hybridCA := compositetest.Generate(t)
+	hybridCA := compositeSigner(t)
 	edCA := testSigner(t)
-	hybrid := compositetest.Generate(t).PublicKey()
+	hybrid := compositeSigner(t).PublicKey()
 	ed := testSigner(t).PublicKey()
 
 	// Each certificate has serial 5 and key ID "listed".
@@ -99,9 +93,9 @@ func TestHybridMLDSACertificates(t *testing.T) {
 			k, err := tt.in()
 			require.NoError(t, err)
 			for name, blob := range certs {
-				p, err := keyalgo.ParsePublicKey(blob)
+				p, err := ssh.ParsePublicKey(blob)
 				require.NoError(t, err)
-				built, ok := sshcert.Of(p)
+				built, ok := p.(*ssh.Certificate)
 				require.True(t, ok)
 				want := slices.Contains(tt.revoked, name)
 				for form, key := range map[string]ssh.PublicKey{

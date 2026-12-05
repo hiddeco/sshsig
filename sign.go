@@ -10,7 +10,6 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/hiddeco/sshsig/internal/keyalgo"
 	"github.com/hiddeco/sshsig/internal/sshcert"
 )
 
@@ -87,9 +86,8 @@ type Signature struct {
 	Signature *ssh.Signature
 
 	// publicKey is the wire encoding of PublicKey in the signature it was
-	// parsed from, if any. It is a string to keep Signature comparable, as
-	// far as PublicKey is: == panics at run time for keys of an uncomparable
-	// type, such as ed25519 keys.
+	// parsed from or made with, if any. It is a string rather than a byte
+	// slice so that Signature remains a comparable type.
 	publicKey string
 }
 
@@ -108,7 +106,7 @@ func (s Signature) publicKeyBytes() []byte {
 	// The encodings differ, because the parsed one is not canonical, or
 	// because PublicKey was replaced or changed since.
 	raw := []byte(s.publicKey)
-	if p, err := keyalgo.ParsePublicKey(raw); err == nil && bytes.Equal(p.Marshal(), b) {
+	if p, err := ssh.ParsePublicKey(raw); err == nil && bytes.Equal(p.Marshal(), b) {
 		return raw
 	}
 	return b
@@ -144,7 +142,10 @@ func (s Signature) Marshal() []byte {
 //     authority of a certificate, is of a type or size ssh-keygen does not
 //     accept, such as DSA, ML-DSA or RSA under 1024 bits, or is a hybrid
 //     ML-DSA-44 and Ed25519 key where these keys are not supported (see
-//     the package documentation).
+//     the package documentation). A certificate that
+//     [golang.org/x/crypto/ssh] cannot parse, such as one from a DSA
+//     certificate authority or from an ML-DSA one before Go 1.27, is
+//     reported as [ErrMalformedSignature] instead.
 //   - [ErrUnsupportedSignatureFormat] if the signature algorithm is not
 //     allowed for the key, e.g. "ssh-rsa" (SHA-1) for an RSA key, or does
 //     not match the key type.
@@ -177,9 +178,9 @@ func ParseSignature(b []byte) (*Signature, error) {
 	if err := checkKeyType([]byte(sig.PublicKey)); err != nil {
 		return nil, err
 	}
-	pub, err := keyalgo.ParsePublicKey([]byte(sig.PublicKey))
+	pub, err := ssh.ParsePublicKey([]byte(sig.PublicKey))
 	if err != nil {
-		return nil, fmt.Errorf("%w: public key: %w", ErrMalformedSignature, err)
+		return nil, parseError("public key", err)
 	}
 
 	if err := checkSignature(pub, &sshSig); err != nil {
@@ -220,7 +221,7 @@ func ParseSignature(b []byte) (*Signature, error) {
 //     refuses, such as DSA, ML-DSA or RSA under 1024 bits, or is a hybrid
 //     ML-DSA-44 and Ed25519 key where these keys are not supported (see the
 //     package documentation). A certificate that [golang.org/x/crypto/ssh]
-//     cannot parse, such as one from a DSA certificate authority, or from
+//     cannot parse, such as one from a DSA certificate authority or from
 //     an ML-DSA one before Go 1.27, is reported as [ErrMalformedSignature]
 //     instead.
 //   - [ErrMalformedSignature] if the signer has no key, if its key cannot

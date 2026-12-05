@@ -9,14 +9,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
-
-	"github.com/hiddeco/sshsig/internal/composite"
 )
 
 func TestAllowed(t *testing.T) {
 	for _, name := range []string{
 		ssh.KeyAlgoRSA, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521,
 		ssh.KeyAlgoSKECDSA256, ssh.KeyAlgoED25519, ssh.KeyAlgoSKED25519,
+		ssh.KeyAlgoMLDSA44Ed25519,
 	} {
 		assert.True(t, Allowed(name), name)
 	}
@@ -29,14 +28,13 @@ func TestAllowed(t *testing.T) {
 	} {
 		assert.False(t, Allowed(name), name)
 	}
-	// Composite keys need ML-DSA, from Go 1.27.
-	assert.Equal(t, composite.Supported(), Allowed(composite.KeyAlgoMLDSA44Ed25519))
 }
 
 func TestAllowedCert(t *testing.T) {
 	for _, name := range []string{
 		ssh.CertAlgoRSAv01, ssh.CertAlgoECDSA256v01, ssh.CertAlgoECDSA384v01, ssh.CertAlgoECDSA521v01,
 		ssh.CertAlgoSKECDSA256v01, ssh.CertAlgoED25519v01, ssh.CertAlgoSKED25519v01,
+		ssh.CertAlgoMLDSA44Ed25519,
 	} {
 		assert.True(t, AllowedCert(name), name)
 	}
@@ -46,8 +44,6 @@ func TestAllowedCert(t *testing.T) {
 	} {
 		assert.False(t, AllowedCert(name), name)
 	}
-	// Composite keys need ML-DSA, from Go 1.27.
-	assert.Equal(t, composite.Supported(), AllowedCert(composite.CertAlgoMLDSA44Ed25519))
 }
 
 // rsaKey parses an RSA public key with modulus n and exponent 65537.

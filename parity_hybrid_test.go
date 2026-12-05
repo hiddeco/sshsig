@@ -1,5 +1,3 @@
-//go:build go1.27
-
 package sshsig
 
 import (
@@ -11,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/hiddeco/sshsig/internal/compositetest"
 	"github.com/hiddeco/sshsig/internal/sshcert"
 	"github.com/hiddeco/sshsig/internal/sshkeygen"
 )
@@ -25,8 +22,8 @@ import (
 func TestParity_HybridSigner(t *testing.T) {
 	r := sshkeygen.New(t)
 	r.SkipBefore(10, 6)
-	key := compositetest.Generate(t)
-	ca := compositetest.Generate(t)
+	key := compositeSigner(t)
+	ca := compositeSigner(t)
 
 	cert := &ssh.Certificate{
 		Key:             key.PublicKey(),

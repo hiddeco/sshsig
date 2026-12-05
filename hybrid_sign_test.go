@@ -1,5 +1,3 @@
-//go:build go1.27
-
 package sshsig
 
 import (
@@ -10,16 +8,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
-
-	"github.com/hiddeco/sshsig/internal/composite"
-	"github.com/hiddeco/sshsig/internal/compositetest"
 )
 
 // hybridTestKey returns a hybrid ML-DSA-44 and Ed25519 key that signs.
 func hybridTestKey(t *testing.T) *testKey {
 	t.Helper()
-	k := compositetest.Generate(t)
-	return &testKey{typ: composite.KeyAlgoMLDSA44Ed25519, blob: k.PublicKey().Marshal(),
+	k := compositeSigner(t)
+	return &testKey{typ: ssh.KeyAlgoMLDSA44Ed25519, blob: k.PublicKey().Marshal(),
 		sign: func(data []byte) *ssh.Signature {
 			sig, err := k.Sign(rand.Reader, data)
 			require.NoError(t, err)
@@ -32,7 +27,7 @@ func hybridTestKey(t *testing.T) *testKey {
 // agent serving one a CA signed in a form x/crypto does not write, so that
 // the signature verifies and survives a round trip.
 func TestSignHybridCertificateEncoding(t *testing.T) {
-	hybridCA := compositetest.Generate(t)
+	hybridCA := compositeSigner(t)
 	edCA := newEd25519Key(t)
 	tests := []struct {
 		name string

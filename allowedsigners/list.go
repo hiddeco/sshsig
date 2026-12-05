@@ -10,7 +10,6 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/hiddeco/sshsig/internal/keyalgo"
 	"github.com/hiddeco/sshsig/internal/pattern"
 	"github.com/hiddeco/sshsig/internal/sshcert"
 )
@@ -96,14 +95,14 @@ func (l List) Authorize(key ssh.PublicKey, principal, namespace string, t time.T
 	case strings.HasPrefix(principal, "!") || strings.Contains(principal, ","):
 		refusedName = fmt.Sprintf("%q is a pattern, not a name", principal)
 	}
-	cert, isCert := sshcert.Of(key)
+	cert, isCert := key.(*ssh.Certificate)
 	blob, err := sshcert.MarshalKey(key)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrCertificateRejected, err)
 	}
 	if isCert {
-		if err := keyalgo.CheckCertificate(cert); err != nil {
-			err = fmt.Errorf("%w: %v", ErrCertificateRejected, err)
+		if _, err := ssh.ParsePublicKey(blob); errors.Is(err, errors.ErrUnsupported) {
+			err = fmt.Errorf("%w: %w", ErrCertificateRejected, err)
 			// ssh-keygen accepts such a certificate from OpenSSH 10.6, if
 			// an entry trusts its CA.
 			if l.trustsCA(cert, principal, namespace, t) {
@@ -123,10 +122,10 @@ func (l List) Authorize(key ssh.PublicKey, principal, namespace string, t time.T
 			continue
 		}
 		if e.CertAuthority {
-			if cert == nil || !checkedEntryKey(e) || !sameKey(e.Key, cert.SignatureKey) {
+			if cert == nil || !sameKey(e.Key, cert.SignatureKey) {
 				continue
 			}
-		} else if !checkedEntryKey(e) || !sameBlob(e.Key, blob) {
+		} else if !sameBlob(e.Key, blob) {
 			continue
 		}
 		if refusedName != "" {
@@ -270,14 +269,14 @@ func (l List) FindPrincipals(key ssh.PublicKey, t time.Time) ([]string, error) {
 	if t.IsZero() {
 		t = time.Now()
 	}
-	cert, isCert := sshcert.Of(key)
+	cert, isCert := key.(*ssh.Certificate)
 	blob, err := sshcert.MarshalKey(key)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrCertificateRejected, err)
 	}
 	if isCert {
-		if err := keyalgo.CheckCertificate(cert); err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrCertificateRejected, err)
+		if _, err := ssh.ParsePublicKey(blob); errors.Is(err, errors.ErrUnsupported) {
+			return nil, fmt.Errorf("%w: %w", ErrCertificateRejected, err)
 		}
 		certBlob, err := sshcert.Marshal(cert)
 		if err == nil {
@@ -294,7 +293,7 @@ func (l List) FindPrincipals(key ssh.PublicKey, t time.Time) ([]string, error) {
 		var out string
 		switch {
 		case e.CertAuthority:
-			if cert == nil || !checkedEntryKey(e) || !sameKey(e.Key, cert.SignatureKey) {
+			if cert == nil || !sameKey(e.Key, cert.SignatureKey) {
 				continue
 			}
 			matched, ok := certPrincipals(e.Principals, cert, t)
@@ -302,7 +301,7 @@ func (l List) FindPrincipals(key ssh.PublicKey, t time.Time) ([]string, error) {
 				continue
 			}
 			out = matched
-		case checkedEntryKey(e) && sameBlob(e.Key, blob):
+		case sameBlob(e.Key, blob):
 			out = strings.Join(e.Principals, ",")
 		default:
 			continue
@@ -418,19 +417,11 @@ func keygenMatchList(list []string, name string) bool {
 	return name == "" && len(list) > 1 && slices.Contains(list[:len(list)-1], "")
 }
 
-// checkedEntryKey reports whether the key of e, which a caller may have
-// built, is not a certificate [keyalgo.CheckCertificate] refuses, which
-// [golang.org/x/crypto/ssh] may not marshal.
-func checkedEntryKey(e *Entry) bool {
-	cert, ok := e.Key.(*ssh.Certificate)
-	return !ok || keyalgo.CheckCertificate(cert) == nil
-}
-
-// trustsCA reports whether ssh-keygen may accept cert, one
-// [keyalgo.CheckCertificate] refuses, for principal in namespace at t: cert
-// is a user certificate valid at t that lists principal, and an entry of l
-// trusts its CA for principal and namespace and may be valid at t. Only the
-// CA key, a plain key, is marshalled.
+// trustsCA reports whether ssh-keygen may accept cert, which
+// [golang.org/x/crypto/ssh] refuses as unsupported, for principal in
+// namespace at t: cert is a user certificate valid at t that lists
+// principal, and an entry of l trusts its CA for principal and namespace
+// and may be valid at t. Only the CA key, a plain key, is marshalled.
 func (l List) trustsCA(cert *ssh.Certificate, principal, namespace string, t time.Time) bool {
 	if _, nested := cert.SignatureKey.(*ssh.Certificate); nested ||
 		cert.CertType != ssh.UserCert || certWindow(cert, t) != nil ||
@@ -438,7 +429,7 @@ func (l List) trustsCA(cert *ssh.Certificate, principal, namespace string, t tim
 		return false
 	}
 	for _, e := range l {
-		if e == nil || e.Key == nil || !e.CertAuthority || !checkedEntryKey(e) {
+		if e == nil || e.Key == nil || !e.CertAuthority {
 			continue
 		}
 		if _, possibly := e.validity(t); possibly && sameKey(e.Key, cert.SignatureKey) &&

@@ -268,7 +268,7 @@ func parseKey(s string) (ssh.PublicKey, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: invalid key: %v", ErrMalformedEntry, err)
 	}
-	key, err := keyalgo.ParsePublicKey(blob)
+	key, err := ssh.ParsePublicKey(blob)
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: invalid key: %v", ErrMalformedEntry, err)
 	}
@@ -295,15 +295,12 @@ func cutBlank(s string) (before, after string, found bool) {
 // modulus, and a certificate whose key or CA key is either, or whose CA
 // signature over blob, its encoding on the line, does not verify.
 func checkKey(key ssh.PublicKey, blob []byte) error {
-	cert, ok := sshcert.Of(key)
+	cert, ok := key.(*ssh.Certificate)
 	if !ok {
 		return checkPlainKey(key)
 	}
 	if cert.CertType != ssh.UserCert && cert.CertType != ssh.HostCert {
 		return fmt.Errorf("certificate type %d", cert.CertType)
-	}
-	if err := keyalgo.CheckCertificate(cert); err != nil {
-		return err
 	}
 	if err := checkPlainKey(cert.Key); err != nil {
 		return err

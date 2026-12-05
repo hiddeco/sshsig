@@ -324,10 +324,9 @@ func TestSign_CertificateEncoding(t *testing.T) {
 	}
 }
 
-// TestSignature_Comparable checks that Signature, which keeps the
-// encoding of its key when parsed, stays comparable: this compiles only if
-// it is. (At run time, == panics for keys of an uncomparable type, such as
-// ed25519 keys, as it did before.)
+// TestSignature_Comparable checks that Signature remains a comparable type,
+// despite the field that keeps the encoding of its key: this compiles only
+// if it is.
 func TestSignature_Comparable(t *testing.T) {
 	assert.True(t, Signature{Namespace: "a"} == Signature{Namespace: "a"})
 	assert.Len(t, map[Signature]bool{{Namespace: "a"}: true, {}: true}, 2)

@@ -83,12 +83,10 @@ func ExampleVerifyAllowed_hybrid() {
 
 // This example revokes certificates by serial number in a
 // [sshsig.VerifyOptions.IsRevoked] function, as an application with its
-// own revocation list may. A certificate of a hybrid key is not an
-// [*ssh.Certificate], so the function reads it with [sshsig.CertificateOf]:
-// a type assertion would take it for a plain key and miss its revocation.
-// Use [github.com/hiddeco/sshsig/krl.KRL.IsRevoked] for OpenSSH revocation
+// own revocation list may. A certificate of a hybrid key is an
+// [*ssh.Certificate] like any other. Use [github.com/hiddeco/sshsig/krl.KRL.IsRevoked] for OpenSSH revocation
 // files.
-func ExampleCertificateOf() {
+func ExampleVerifyAllowed_revocation() {
 	b, err := os.ReadFile(filepath.Join("testdata", "hybrid", "allowed_signers"))
 	if err != nil {
 		panic(err)
@@ -101,29 +99,28 @@ func ExampleCertificateOf() {
 	// Certificates the CA revoked, by serial number.
 	revokedSerials := map[uint64]bool{11: true}
 	isRevoked := func(pub ssh.PublicKey) bool {
-		cert, ok := sshsig.CertificateOf(pub)
+		cert, ok := pub.(*ssh.Certificate)
 		return ok && revokedSerials[cert.Serial]
 	}
 
 	for _, file := range []string{"hybrid-from-hybrid-ca.sig", "ed25519-from-hybrid-ca.sig"} {
 		sig := readHybridSig(file)
 		// A signature by a plain key holds no certificate.
-		cert, ok := sshsig.CertificateOf(sig.PublicKey)
+		cert, ok := sig.PublicKey.(*ssh.Certificate)
 		if !ok {
 			panic(file + " is not signed with a certificate")
 		}
-		_, isCert := sig.PublicKey.(*ssh.Certificate)
 		_, err := sshsig.VerifyAllowed(bytes.NewReader(hybridMessage), sig, sshsig.VerifyOptions{
 			AllowedSigners: allowed,
 			IsRevoked:      isRevoked,
 			Principal:      "alice",
 			Namespace:      "file",
 		})
-		fmt.Printf("%s: serial %d, *ssh.Certificate: %t, error: %v\n", file, cert.Serial, isCert, err)
+		fmt.Printf("%s: serial %d, error: %v\n", file, cert.Serial, err)
 	}
 	// Output:
-	// hybrid-from-hybrid-ca.sig: serial 11, *ssh.Certificate: false, error: key is revoked
-	// ed25519-from-hybrid-ca.sig: serial 13, *ssh.Certificate: true, error: <nil>
+	// hybrid-from-hybrid-ca.sig: serial 11, error: key is revoked
+	// ed25519-from-hybrid-ca.sig: serial 13, error: <nil>
 }
 
 // This example refuses signatures that rely on a hybrid ML-DSA-44 and
@@ -131,12 +128,12 @@ func ExampleCertificateOf() {
 // the type of the signature's key is not enough: a certificate from a
 // hybrid CA has the type of the key it certifies. Check the key of a
 // signature from [sshsig.ParseSignature] or [sshsig.Unarmor] before
-// verifying it: those parse the key, so [sshsig.CertificateOf] finds every
-// certificate.
-func ExampleCertificateOf_refuseHybrid() {
+// verifying it: those parse the key, so every certificate is an
+// [*ssh.Certificate].
+func ExampleVerify_refuseHybrid() {
 	const hybrid = "ssh-mldsa44-ed25519"
 	usesHybridKey := func(pub ssh.PublicKey) bool {
-		if cert, ok := sshsig.CertificateOf(pub); ok {
+		if cert, ok := pub.(*ssh.Certificate); ok {
 			return cert.Key.Type() == hybrid || cert.SignatureKey.Type() == hybrid
 		}
 		return pub.Type() == hybrid

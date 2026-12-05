@@ -15,7 +15,6 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 
 	"github.com/hiddeco/sshsig/allowedsigners"
-	"github.com/hiddeco/sshsig/internal/composite"
 	"github.com/hiddeco/sshsig/internal/sshkeygen"
 	"github.com/hiddeco/sshsig/krl"
 )
@@ -188,7 +187,7 @@ func TestParity_Verify(t *testing.T) {
 func TestParity_HybridMLDSA(t *testing.T) {
 	r := sshkeygen.New(t)
 	r.SkipBefore(10, 6)
-	if !composite.Supported() {
+	if !hybridSupported() {
 		t.Skip("hybrid ML-DSA keys are not supported")
 	}
 	hybrid, _ := r.GenerateKey("hybrid", "mldsa44-ed25519")
@@ -312,7 +311,7 @@ func TestParity_HybridMLDSA(t *testing.T) {
 func TestParity_HybridMLDSAAgent(t *testing.T) {
 	r := sshkeygen.New(t)
 	r.SkipBefore(10, 6)
-	if !composite.Supported() {
+	if !hybridSupported() {
 		t.Skip("hybrid ML-DSA keys are not supported")
 	}
 	priv, _ := r.GenerateKey("hybrid", "mldsa44-ed25519")

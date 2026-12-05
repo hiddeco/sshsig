@@ -17,8 +17,6 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
-
-	"github.com/hiddeco/sshsig/internal/keyalgo"
 )
 
 // ParityVersion is the oldest OpenSSH release the parity tests support;
@@ -202,7 +200,6 @@ func (r *Runner) readPub(path string) ssh.PublicKey {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	// keyalgo parses the hybrid ML-DSA keys x/crypto does not.
 	fields := strings.Fields(string(b))
 	if len(fields) < 2 {
 		r.t.Fatalf("parse %s: not a public key line", path)
@@ -211,7 +208,7 @@ func (r *Runner) readPub(path string) ssh.PublicKey {
 	if err != nil {
 		r.t.Fatalf("parse %s: %v", path, err)
 	}
-	pub, err := keyalgo.ParsePublicKey(blob)
+	pub, err := ssh.ParsePublicKey(blob)
 	if err != nil {
 		r.t.Fatalf("parse %s: %v", path, err)
 	}

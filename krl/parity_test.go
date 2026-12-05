@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/hiddeco/sshsig/internal/composite"
 	"github.com/hiddeco/sshsig/internal/sshkeygen"
 )
 
@@ -898,7 +897,7 @@ func TestParity_Revocation(t *testing.T) {
 func TestParity_HybridMLDSA(t *testing.T) {
 	r := sshkeygen.New(t)
 	r.SkipBefore(10, 6)
-	if !composite.Supported() {
+	if !hybridSupported() {
 		t.Skip("hybrid ML-DSA keys are not supported")
 	}
 	hybrid, _ := r.GenerateKey("hybrid", "mldsa44-ed25519")

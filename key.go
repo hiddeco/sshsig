@@ -148,9 +148,6 @@ func parsePlainKey(pub ssh.PublicKey) (plainKey, error) {
 		if cert == nil || cert.Key == nil || cert.SignatureKey == nil {
 			return plainKey{}, fmt.Errorf("%w: incomplete certificate: missing key or signature key", ErrMalformedSignature)
 		}
-		if err := keyalgo.CheckCertificate(cert); err != nil {
-			return plainKey{}, fmt.Errorf("%w: %w", ErrUnsupportedKeyType, err)
-		}
 	}
 	b, err := sshcert.MarshalKey(pub)
 	if err != nil {
@@ -159,12 +156,12 @@ func parsePlainKey(pub ssh.PublicKey) (plainKey, error) {
 	if err := checkKeyType(b); err != nil {
 		return plainKey{}, err
 	}
-	p, err := keyalgo.ParsePublicKey(b)
+	p, err := ssh.ParsePublicKey(b)
 	if err != nil {
-		return plainKey{}, fmt.Errorf("%w: parse %q public key: %w", ErrMalformedSignature, pub.Type(), err)
+		return plainKey{}, parseError("public key", err)
 	}
 	top := p
-	if cert, ok := sshcert.Of(p); ok {
+	if cert, ok := p.(*ssh.Certificate); ok {
 		if err := checkKey(cert.SignatureKey, "certificate authority"); err != nil {
 			return plainKey{}, err
 		}
@@ -182,39 +179,13 @@ func plainKeyType(pub ssh.PublicKey) (string, error) {
 	return k.keyType, err
 }
 
-// CertificateOf returns the certificate pub is, and reports whether it is
-// one. It is a type assertion to [*ssh.Certificate], except for two kinds
-// of key:
-//
-//   - A certificate of a hybrid ML-DSA-44 and Ed25519 key
-//     ("ssh-mldsa44-ed25519-cert"), such as the public key of a [Signature]
-//     or an allowed signers entry, which [golang.org/x/crypto/ssh] cannot
-//     represent as an *ssh.Certificate. CertificateOf returns a copy of its
-//     fields, whose Key is the hybrid key. Read its fields only: its
-//     Type, Marshal and SignCert methods panic, as golang.org/x/crypto/ssh
-//     has no certificate type for the key.
-//   - A key in another type that holds a certificate in its wire encoding,
-//     such as a key from an SSH agent. CertificateOf parses it.
-//
-// It reports false for a key that is not a certificate, and for one it
-// cannot parse, such as a certificate of or from a hybrid key where these
-// keys are not supported (see the package documentation).
-//
-// The result may share fields with pub: do not modify it.
-//
-// Code that looks into certificates, such as a [VerifyOptions.IsRevoked]
-// function that revokes by serial or key ID, should use CertificateOf
-// rather than a type assertion.
-func CertificateOf(pub ssh.PublicKey) (*ssh.Certificate, bool) {
-	if pub == nil {
-		return nil, false
+// parseError returns the error for a public key, named by what, that
+// [ssh.ParsePublicKey] failed to parse with err: one wrapping
+// [ErrUnsupportedKeyType] if x/crypto does not support its type in this
+// build, and otherwise one wrapping [ErrMalformedSignature].
+func parseError(what string, err error) error {
+	if errors.Is(err, errors.ErrUnsupported) {
+		return fmt.Errorf("%w: %s: %w", ErrUnsupportedKeyType, what, err)
 	}
-	if cert, ok := sshcert.Of(pub); ok {
-		return cert, cert != nil
-	}
-	p, err := keyalgo.ParsePublicKey(pub.Marshal())
-	if err != nil {
-		return nil, false
-	}
-	return sshcert.Of(p)
+	return fmt.Errorf("%w: %s: %w", ErrMalformedSignature, what, err)
 }
