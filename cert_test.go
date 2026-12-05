@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
 )
 
 // nonMinimalE re-encodes e = 65537 as the non-minimal mpint 00 01 00 01
@@ -282,6 +283,47 @@ func TestVerify_CertificateEncoding(t *testing.T) {
 	})
 }
 
+// TestSign_CertificateEncoding checks that Sign returns the certificate of
+// its signer as an *ssh.Certificate, also for a signer that only has its
+// wire encoding (like an SSH agent), and keeps the encoding the CA signed:
+// the signature verifies as returned and after a round trip, also for
+// certificates that are not canonically encoded.
+func TestSign_CertificateEncoding(t *testing.T) {
+	message := []byte("hi\n")
+	// Rows of certCases whose key Sign can use with a plain ssh.Signer.
+	signable := map[string]bool{
+		"host certificate": true,
+		"wrapped empty extension value, signed as listed":    true,
+		"rsa CA with non-minimal exponent, signed as listed": true,
+	}
+	for _, c := range certCases() {
+		if !signable[c.name] {
+			continue
+		}
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			signer := c.key(t)
+			sig, err := Sign(bytes.NewReader(message), signer, HashSHA512, "file")
+			require.NoError(t, err)
+
+			cert, ok := sig.PublicKey.(*ssh.Certificate)
+			require.True(t, ok, "PublicKey is %T", sig.PublicKey)
+			assert.Equal(t, signer.PublicKey().Type(), cert.Type())
+			assert.NoError(t, Verify(bytes.NewReader(message), sig, sig.PublicKey, HashSHA512, "file"))
+
+			// The signer's own key, which an SSH agent keeps as it encoded it.
+			agentKey := &agent.Key{Format: signer.PublicKey().Type(), Blob: signer.PublicKey().Marshal()}
+			assert.NoError(t, Verify(bytes.NewReader(message), sig, agentKey, HashSHA512, "file"))
+
+			b := sig.Marshal()
+			parsed, err := ParseSignature(b)
+			require.NoError(t, err)
+			assert.Equal(t, b, parsed.Marshal())
+			assert.NoError(t, Verify(bytes.NewReader(message), parsed, parsed.PublicKey, HashSHA512, "file"))
+		})
+	}
+}
+
 // TestSignature_Comparable checks that Signature, which keeps the
 // encoding of its key when parsed, stays comparable: this compiles only if
 // it is. (At run time, == panics for keys of an uncomparable type, such as
@@ -289,4 +331,45 @@ func TestVerify_CertificateEncoding(t *testing.T) {
 func TestSignature_Comparable(t *testing.T) {
 	assert.True(t, Signature{Namespace: "a"} == Signature{Namespace: "a"})
 	assert.Len(t, map[Signature]bool{{Namespace: "a"}: true, {}: true}, 2)
+}
+
+// TestVerify_KeyEncodings checks that Verify compares keys as keys: a
+// signature and the trusted key name the same key whichever encoding each
+// holds, the original one of a key that is not canonically encoded, as an
+// SSH agent keeps it, or the canonical one. A certificate whose CA signed
+// bytes the signature no longer holds is refused for its CA signature, not
+// as another key.
+func TestVerify_KeyEncodings(t *testing.T) {
+	message := []byte("hi\n")
+	for _, c := range certCases() {
+		if c.err != nil {
+			continue
+		}
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			key := c.key(t)
+			parsed, err := ParseSignature(signatureBlob(key, "file", message))
+			require.NoError(t, err)
+			canonical := *parsed
+			canonical.publicKey = ""
+
+			raw := &agent.Key{Format: key.typ, Blob: key.blob}
+			p, err := ssh.ParsePublicKey(key.blob)
+			require.NoError(t, err)
+			canonicalKey := &agent.Key{Format: p.Type(), Blob: p.Marshal()}
+			trusted := map[string]ssh.PublicKey{"raw": raw, "canonical": canonicalKey, "parsed": p}
+
+			for sigName, sig := range map[string]*Signature{"original": parsed, "canonical": &canonical} {
+				for keyName, pub := range trusted {
+					t.Run(sigName+" signature, "+keyName+" key", func(t *testing.T) {
+						err := Verify(bytes.NewReader(message), sig, pub, HashSHA512, "file")
+						assert.NotErrorIs(t, err, ErrPublicKeyMismatch)
+						if sigName == "original" {
+							assert.NoError(t, err)
+						}
+					})
+				}
+			}
+		})
+	}
 }

@@ -118,49 +118,68 @@ func checkKey(k ssh.PublicKey, role string) error {
 	}
 }
 
-// plainKeyType returns the type of pub, or the type of the certified key if
-// pub is a certificate. Like OpenSSH, the requirements for a key type apply
-// to certificates of that type.
+// plainKey is a public key checked by [parsePlainKey].
+type plainKey struct {
+	// keyType is the type of the key, or of the certified key of a
+	// certificate.
+	keyType string
+	// parsed is the key as parsed from its wire format: the certificate for
+	// a certificate.
+	parsed ssh.PublicKey
+	// wire is the wire encoding parsed was parsed from.
+	wire []byte
+}
+
+// parsePlainKey checks pub and returns it parsed with its plain key type,
+// the type of the certified key if pub is a certificate. Like OpenSSH, the
+// requirements for a key type apply to certificates of that type.
 //
 // pub is parsed from its wire format first, as it may hold a certificate
 // without being an [*ssh.Certificate] (e.g. a key of an SSH agent), or
-// report a type that does not match its contents. plainKeyType returns an
+// report a type that does not match its contents. parsePlainKey returns an
 // error wrapping [ErrMalformedSignature] if it cannot be encoded or parsed,
 // or one wrapping [ErrUnsupportedKeyType] if it is of a type or size this
 // package does not support.
-func plainKeyType(pub ssh.PublicKey) (string, error) {
+func parsePlainKey(pub ssh.PublicKey) (plainKey, error) {
 	if pub == nil {
-		return "", fmt.Errorf("%w: no public key", ErrMalformedSignature)
+		return plainKey{}, fmt.Errorf("%w: no public key", ErrMalformedSignature)
 	}
 	if cert, ok := pub.(*ssh.Certificate); ok {
 		if cert == nil || cert.Key == nil || cert.SignatureKey == nil {
-			return "", fmt.Errorf("%w: incomplete certificate: missing key or signature key", ErrMalformedSignature)
+			return plainKey{}, fmt.Errorf("%w: incomplete certificate: missing key or signature key", ErrMalformedSignature)
 		}
 		if err := keyalgo.CheckCertificate(cert); err != nil {
-			return "", fmt.Errorf("%w: %w", ErrUnsupportedKeyType, err)
+			return plainKey{}, fmt.Errorf("%w: %w", ErrUnsupportedKeyType, err)
 		}
 	}
 	b, err := sshcert.MarshalKey(pub)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrMalformedSignature, err)
+		return plainKey{}, fmt.Errorf("%w: %w", ErrMalformedSignature, err)
 	}
 	if err := checkKeyType(b); err != nil {
-		return "", err
+		return plainKey{}, err
 	}
 	p, err := keyalgo.ParsePublicKey(b)
 	if err != nil {
-		return "", fmt.Errorf("%w: parse %q public key: %w", ErrMalformedSignature, pub.Type(), err)
+		return plainKey{}, fmt.Errorf("%w: parse %q public key: %w", ErrMalformedSignature, pub.Type(), err)
 	}
+	top := p
 	if cert, ok := sshcert.Of(p); ok {
 		if err := checkKey(cert.SignatureKey, "certificate authority"); err != nil {
-			return "", err
+			return plainKey{}, err
 		}
 		p = cert.Key
 	}
 	if err := checkKey(p, "key"); err != nil {
-		return "", err
+		return plainKey{}, err
 	}
-	return p.Type(), nil
+	return plainKey{keyType: p.Type(), parsed: top, wire: b}, nil
+}
+
+// plainKeyType returns the type of pub, as [parsePlainKey].
+func plainKeyType(pub ssh.PublicKey) (string, error) {
+	k, err := parsePlainKey(pub)
+	return k.keyType, err
 }
 
 // CertificateOf returns the certificate pub is, and reports whether it is

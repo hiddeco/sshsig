@@ -52,7 +52,8 @@ var (
 //   - [ErrUnsupportedSignatureVersion] if sig.Version is not supported.
 //   - [ErrInvalidNamespace], together with [ErrMalformedSignature], if
 //     sig.Namespace contains a NUL byte.
-//   - [ErrPublicKeyMismatch] if pub is nil or does not equal sig.PublicKey.
+//   - [ErrPublicKeyMismatch] if pub is nil or is not the key of sig.PublicKey,
+//     whichever encoding either holds.
 //   - [ErrNamespaceMismatch] if namespace does not equal sig.Namespace.
 //   - [ErrUnsupportedHashAlgorithm] or [ErrUnavailableHashAlgorithm] if h
 //     cannot be used.
@@ -127,8 +128,8 @@ func Verify(m io.Reader, sig *Signature, pub ssh.PublicKey, h HashAlgorithm, nam
 	}
 
 	// Check that the public key in the signature matches the public key used to
-	// verify the signature.
-	if !bytes.Equal(pubKey, sigKey) {
+	// verify the signature: the same key, whichever encoding either holds.
+	if !bytes.Equal(canonicalKey(pubKey), canonicalKey(sigKey)) {
 		return ErrPublicKeyMismatch
 	}
 
@@ -204,4 +205,15 @@ func checkCertificate(sig *Signature) error {
 		return fmt.Errorf("%w: %w", ErrInvalidCertificate, err)
 	}
 	return nil
+}
+
+// canonicalKey returns the encoding of the public key b encodes as
+// [golang.org/x/crypto/ssh] writes it, or b if it cannot be parsed. A
+// certificate or key that is not canonically encoded, as an SSH agent keeps
+// it, then equals the same key encoded canonically.
+func canonicalKey(b []byte) []byte {
+	if p, err := ssh.ParsePublicKey(b); err == nil {
+		return p.Marshal()
+	}
+	return b
 }

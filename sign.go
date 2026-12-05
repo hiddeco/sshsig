@@ -61,8 +61,10 @@ func checkNamespace(namespace string) error {
 // hybrid ML-DSA-44 and Ed25519 key ("ssh-mldsa44-ed25519-cert"), which
 // golang.org/x/crypto/ssh cannot represent: that is a value of an
 // unexported type whose Type method returns the certificate type. [Sign]
-// keeps the signer's key, such as an SSH agent's. Use [CertificateOf] to
-// read the fields of any certificate.
+// returns the key parsed from the signer's wire encoding, as it encoded it,
+// so a signer holding only a wire encoding, such as an SSH agent's, gets
+// the same types. Use [CertificateOf] to read the fields of any
+// certificate.
 //
 // The encoding of a signature is not unique: the same signature can be
 // encoded in more than one way that [Verify] and ssh-keygen accept, e.g. an
@@ -85,7 +87,9 @@ type Signature struct {
 	Signature *ssh.Signature
 
 	// publicKey is the wire encoding of PublicKey in the signature it was
-	// parsed from, if any. It is a string to keep Signature comparable.
+	// parsed from, if any. It is a string to keep Signature comparable, as
+	// far as PublicKey is: == panics at run time for keys of an uncomparable
+	// type, such as ed25519 keys.
 	publicKey string
 }
 
@@ -255,7 +259,7 @@ func SignWithRand(m, rand io.Reader, signer ssh.Signer, h HashAlgorithm, namespa
 		return nil, err
 	}
 	pub := signer.PublicKey()
-	keyType, err := plainKeyType(pub)
+	pk, err := parsePlainKey(pub)
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +277,7 @@ func SignWithRand(m, rand io.Reader, signer ssh.Signer, h HashAlgorithm, namespa
 		sig *ssh.Signature
 	)
 
-	switch keyType {
+	switch pk.keyType {
 	case ssh.KeyAlgoRSA:
 		// For RSA signatures, the signature algorithm must be "rsa-sha2-512" or
 		// "rsa-sha2-256". Like OpenSSH, we match it to the hash algorithm.
@@ -304,15 +308,16 @@ func SignWithRand(m, rand io.Reader, signer ssh.Signer, h HashAlgorithm, namespa
 	if sig == nil {
 		return nil, errors.New("signer returned no signature")
 	}
-	if err := checkSignatureForType(keyType, sig); err != nil {
+	if err := checkSignatureForType(pk.keyType, sig); err != nil {
 		return nil, err
 	}
 
 	return &Signature{
 		Version:       sigVersion,
-		PublicKey:     pub,
+		PublicKey:     pk.parsed,
 		Namespace:     namespace,
 		HashAlgorithm: h,
 		Signature:     sig,
+		publicKey:     string(pk.wire),
 	}, nil
 }
