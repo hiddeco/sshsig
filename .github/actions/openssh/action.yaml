@@ -22,9 +22,11 @@ runs:
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
-      # The suffix names the binaries the build holds, so a cached build
-      # with fewer is not restored.
-      run: echo "key=openssh-$VERSION-$ImageOS-$RUNNER_ARCH-agent" >> "$GITHUB_OUTPUT"
+        # The hash of this file stands for how the build is made, such as
+        # its configure options and the binaries it keeps, so a cached
+        # build made another way is not restored.
+        RECIPE: ${{ hashFiles('.github/actions/openssh/action.yaml') }}
+      run: echo "key=openssh-$VERSION-$ImageOS-$RUNNER_ARCH-$RECIPE" >> "$GITHUB_OUTPUT"
 
     - name: Restore OpenSSH build
       id: cache
