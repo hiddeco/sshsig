@@ -1,6 +1,7 @@
 package sshsig
 
 import (
+	"crypto/rand"
 	"errors"
 	"testing"
 
@@ -15,9 +16,9 @@ func hybridSupported() bool {
 	return err == nil
 }
 
-// compositeSigner returns a signer with a new hybrid key, and skips t where
+// hybridSigner returns a signer with a new hybrid key, and skips t where
 // x/crypto does not support these keys.
-func compositeSigner(t testing.TB) ssh.Signer {
+func hybridSigner(t testing.TB) ssh.Signer {
 	t.Helper()
 	k, err := ssh.GenerateCompositeKey(ssh.KeyAlgoMLDSA44Ed25519)
 	if errors.Is(err, errors.ErrUnsupported) {
@@ -27,4 +28,17 @@ func compositeSigner(t testing.TB) ssh.Signer {
 	s, err := ssh.NewSignerFromSigner(k)
 	require.NoError(t, err)
 	return s
+}
+
+// hybridTestKey returns a hybrid ML-DSA-44 and Ed25519 key that signs, and
+// skips t where x/crypto does not support these keys.
+func hybridTestKey(t testing.TB) *testKey {
+	t.Helper()
+	k := hybridSigner(t)
+	return &testKey{typ: ssh.KeyAlgoMLDSA44Ed25519, blob: k.PublicKey().Marshal(),
+		sign: func(data []byte) *ssh.Signature {
+			sig, err := k.Sign(rand.Reader, data)
+			require.NoError(t, err)
+			return sig
+		}}
 }

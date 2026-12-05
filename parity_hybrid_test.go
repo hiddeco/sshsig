@@ -22,8 +22,8 @@ import (
 func TestParity_HybridSigner(t *testing.T) {
 	r := sshkeygen.New(t)
 	r.SkipBefore(10, 6)
-	key := compositeSigner(t)
-	ca := compositeSigner(t)
+	key := hybridSigner(t)
+	ca := hybridSigner(t)
 
 	cert := &ssh.Certificate{
 		Key:             key.PublicKey(),

@@ -196,8 +196,9 @@ func readHybridCertSig(t *testing.T, name string) []byte {
 // certificates of and from hybrid keys: Verify and VerifyAllowed accept
 // them, and refuse one whose CA signature is altered; the signature's key is
 // an *ssh.Certificate whose fields an IsRevoked function can read. Where
-// hybrid keys are not supported, each is refused for its key type, as
-// x/crypto parses no certificate of or from a hybrid key.
+// hybrid keys are not supported, each is refused: x/crypto parses no
+// certificate from a hybrid CA, and a certificate of a hybrid key is of a
+// type that is not supported.
 func TestHybridMLDSACertificates(t *testing.T) {
 	for name, keyID := range hybridCertSigs {
 		t.Run(name, func(t *testing.T) {
@@ -245,12 +246,11 @@ func TestHybridMLDSACertificates(t *testing.T) {
 
 // TestHybridMLDSACertificateSigners checks that Sign accepts a signer of
 // a certificate of or from a hybrid key, whether its public key is in wire
-// format, as from an SSH agent, or is a certificate a caller built, which
-// x/crypto cannot encode for a hybrid key. Where hybrid keys are not
-// supported, only the first form exists, and is refused: a certificate of
-// a hybrid key for its type, and one from a hybrid CA because x/crypto
-// cannot parse it. TestCertificateValuesRefused checks built
-// certificates there.
+// format, as from an SSH agent, or is a certificate a caller built. Where
+// hybrid keys are not supported, only the first form exists, and is
+// refused: a certificate of a hybrid key for its type, and one from a
+// hybrid CA because x/crypto cannot parse it. TestCertificateValuesRefused
+// checks built certificates there.
 func TestHybridMLDSACertificateSigners(t *testing.T) {
 	for name := range hybridCertSigs {
 		var w blob

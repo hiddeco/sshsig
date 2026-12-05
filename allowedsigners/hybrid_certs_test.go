@@ -63,9 +63,9 @@ func (s misnamedSigner) PublicKey() ssh.PublicKey { return misnamedKey{s.Signer.
 // signature does not verify or that a CA signed in an encoding ssh-keygen
 // refuses.
 func TestList_HybridCertificates(t *testing.T) {
-	hybridCA := compositeSigner(t)
+	hybridCA := hybridSigner(t)
 	edCA := testSigner(t)
-	hybrid := compositeSigner(t).PublicKey()
+	hybrid := hybridSigner(t).PublicKey()
 	ed := testSigner(t).PublicKey()
 
 	altered := issue(t, hybrid, hybridCA)

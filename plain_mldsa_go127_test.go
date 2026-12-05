@@ -48,7 +48,7 @@ func TestPlainMLDSARefused(t *testing.T) {
 		tests = append(tests, struct {
 			name string
 			key  *testKey
-		}{"certificate of a hybrid key from a CA", certOf(compositeSigner(t).PublicKey(), plain)})
+		}{"certificate of a hybrid key from a CA", certOf(hybridSigner(t).PublicKey(), plain)})
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

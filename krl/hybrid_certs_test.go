@@ -14,9 +14,9 @@ import (
 // key ID and key revocations that apply to them, given in wire format,
 // as from an SSH agent, as parsed, or as built by a caller.
 func TestHybridMLDSACertificates(t *testing.T) {
-	hybridCA := compositeSigner(t)
+	hybridCA := hybridSigner(t)
 	edCA := testSigner(t)
-	hybrid := compositeSigner(t).PublicKey()
+	hybrid := hybridSigner(t).PublicKey()
 	ed := testSigner(t).PublicKey()
 
 	// Each certificate has serial 5 and key ID "listed".
