@@ -118,84 +118,74 @@ func checkKey(k ssh.PublicKey, role string) error {
 	}
 }
 
-// plainKeyType returns the type of pub, or the type of the certified key if
-// pub is a certificate. Like OpenSSH, the requirements for a key type apply
-// to certificates of that type.
+// plainKey is a public key checked by parsePlainKey.
+type plainKey struct {
+	// keyType is the type of the key, or of the certified key of a
+	// certificate.
+	keyType string
+	// parsed is the key as parsed from its wire format: the certificate for
+	// a certificate.
+	parsed ssh.PublicKey
+	// wire is the wire encoding parsed was parsed from.
+	wire []byte
+}
+
+// parsePlainKey checks pub and returns it parsed with its plain key type,
+// the type of the certified key if pub is a certificate. Like OpenSSH, the
+// requirements for a key type apply to certificates of that type.
 //
 // pub is parsed from its wire format first, as it may hold a certificate
 // without being an [*ssh.Certificate] (e.g. a key of an SSH agent), or
-// report a type that does not match its contents. plainKeyType returns an
+// report a type that does not match its contents. parsePlainKey returns an
 // error wrapping [ErrMalformedSignature] if it cannot be encoded or parsed,
 // or one wrapping [ErrUnsupportedKeyType] if it is of a type or size this
 // package does not support.
-func plainKeyType(pub ssh.PublicKey) (string, error) {
+func parsePlainKey(pub ssh.PublicKey) (plainKey, error) {
 	if pub == nil {
-		return "", fmt.Errorf("%w: no public key", ErrMalformedSignature)
+		return plainKey{}, fmt.Errorf("%w: no public key", ErrMalformedSignature)
 	}
 	if cert, ok := pub.(*ssh.Certificate); ok {
 		if cert == nil || cert.Key == nil || cert.SignatureKey == nil {
-			return "", fmt.Errorf("%w: incomplete certificate: missing key or signature key", ErrMalformedSignature)
-		}
-		if err := keyalgo.CheckCertificate(cert); err != nil {
-			return "", fmt.Errorf("%w: %w", ErrUnsupportedKeyType, err)
+			return plainKey{}, fmt.Errorf("%w: incomplete certificate: missing key or signature key", ErrMalformedSignature)
 		}
 	}
 	b, err := sshcert.MarshalKey(pub)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrMalformedSignature, err)
+		return plainKey{}, fmt.Errorf("%w: %w", ErrMalformedSignature, err)
 	}
 	if err := checkKeyType(b); err != nil {
-		return "", err
+		return plainKey{}, err
 	}
-	p, err := keyalgo.ParsePublicKey(b)
+	p, err := ssh.ParsePublicKey(b)
 	if err != nil {
-		return "", fmt.Errorf("%w: parse %q public key: %w", ErrMalformedSignature, pub.Type(), err)
+		return plainKey{}, parseError("public key", err)
 	}
-	if cert, ok := sshcert.Of(p); ok {
+	top := p
+	if cert, ok := p.(*ssh.Certificate); ok {
 		if err := checkKey(cert.SignatureKey, "certificate authority"); err != nil {
-			return "", err
+			return plainKey{}, err
 		}
 		p = cert.Key
 	}
 	if err := checkKey(p, "key"); err != nil {
-		return "", err
+		return plainKey{}, err
 	}
-	return p.Type(), nil
+	return plainKey{keyType: p.Type(), parsed: top, wire: b}, nil
 }
 
-// CertificateOf returns the certificate pub is, and reports whether it is
-// one. It is a type assertion to [*ssh.Certificate], except for two kinds
-// of key:
-//
-//   - A certificate of a hybrid ML-DSA-44 and Ed25519 key
-//     ("ssh-mldsa44-ed25519-cert"), such as the public key of a [Signature]
-//     or an allowed signers entry, which [golang.org/x/crypto/ssh] cannot
-//     represent as an *ssh.Certificate. CertificateOf returns a copy of its
-//     fields, whose Key is the hybrid key. Read its fields only: its
-//     Type, Marshal and SignCert methods panic, as golang.org/x/crypto/ssh
-//     has no certificate type for the key.
-//   - A key in another type that holds a certificate in its wire encoding,
-//     such as a key from an SSH agent. CertificateOf parses it.
-//
-// It reports false for a key that is not a certificate, and for one it
-// cannot parse, such as a certificate of or from a hybrid key where these
-// keys are not supported (see the package documentation).
-//
-// The result may share fields with pub: do not modify it.
-//
-// Code that looks into certificates, such as a [VerifyOptions.IsRevoked]
-// function that revokes by serial or key ID, should use CertificateOf
-// rather than a type assertion.
-func CertificateOf(pub ssh.PublicKey) (*ssh.Certificate, bool) {
-	if pub == nil {
-		return nil, false
+// plainKeyType returns the type of pub, as parsePlainKey.
+func plainKeyType(pub ssh.PublicKey) (string, error) {
+	k, err := parsePlainKey(pub)
+	return k.keyType, err
+}
+
+// parseError returns the error for a public key, named by what, that
+// [ssh.ParsePublicKey] failed to parse with err: one wrapping
+// [ErrUnsupportedKeyType] if x/crypto does not support its type in this
+// build, and otherwise one wrapping [ErrMalformedSignature].
+func parseError(what string, err error) error {
+	if errors.Is(err, errors.ErrUnsupported) {
+		return fmt.Errorf("%w: %s: %w", ErrUnsupportedKeyType, what, err)
 	}
-	if cert, ok := sshcert.Of(pub); ok {
-		return cert, cert != nil
-	}
-	p, err := keyalgo.ParsePublicKey(pub.Marshal())
-	if err != nil {
-		return nil, false
-	}
-	return sshcert.Of(p)
+	return fmt.Errorf("%w: %s: %w", ErrMalformedSignature, what, err)
 }

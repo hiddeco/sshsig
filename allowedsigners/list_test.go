@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
 )
 
 // listKeys holds the keys and certificates the list cases refer to. The
@@ -1619,6 +1620,49 @@ func TestMatchPrincipals(t *testing.T) {
 	for _, c := range matchCases {
 		t.Run(c.name, func(t *testing.T) {
 			assert.Equal(t, c.want, k.list(t, c.lines, nil).MatchPrincipals(c.principal))
+		})
+	}
+}
+
+// TestList_WireEncodedKeys checks that Authorize and FindPrincipals match
+// a key that only holds a wire encoding, as an SSH agent's does, like the
+// key it encodes: also if the encoding is not canonical, and also for a
+// certificate, whose CA entry then applies.
+func TestList_WireEncodedKeys(t *testing.T) {
+	ca := testSigner(t)
+	key, _ := testKey(t)
+	cert := &ssh.Certificate{Key: key, CertType: ssh.UserCert, ValidPrincipals: []string{"a@x"}, ValidBefore: ssh.CertTimeInfinity}
+	require.NoError(t, cert.SignCert(rand.Reader, ca))
+
+	canonical := rsaBlob(1024)
+	// The exponent 65537 with a leading zero byte, which x/crypto parses.
+	nonMinimal := bytes.Replace(canonical, []byte{0, 0, 0, 3, 1, 0, 1}, []byte{0, 0, 0, 4, 0, 1, 0, 1}, 1)
+	require.NotEqual(t, canonical, nonMinimal)
+
+	list, err := ParseAll(strings.NewReader(
+		"rsa@x "+keyLine(ssh.KeyAlgoRSA, canonical)+"\n"+
+			"a@x cert-authority "+string(ssh.MarshalAuthorizedKey(ca.PublicKey()))), nil)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name          string
+		key           ssh.PublicKey
+		principal     string
+		wantLine      int
+		wantPrincipal string
+	}{
+		{"key in a non-canonical encoding", &agent.Key{Format: ssh.KeyAlgoRSA, Blob: nonMinimal}, "rsa@x", 1, "rsa@x"},
+		{"certificate", &agent.Key{Format: cert.Type(), Blob: cert.Marshal()}, "a@x", 2, "a@x"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e, err := list.Authorize(tt.key, tt.principal, "file", time.Time{})
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantLine, e.Line)
+
+			principals, err := list.FindPrincipals(tt.key, time.Time{})
+			require.NoError(t, err)
+			assert.Equal(t, []string{tt.wantPrincipal}, principals)
 		})
 	}
 }

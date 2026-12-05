@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha512"
 	"encoding/pem"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -18,9 +19,6 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 
 	"github.com/hiddeco/sshsig/allowedsigners"
-	"github.com/hiddeco/sshsig/internal/composite"
-	"github.com/hiddeco/sshsig/internal/keyalgo"
-	"github.com/hiddeco/sshsig/internal/sshcert"
 	"github.com/hiddeco/sshsig/krl"
 )
 
@@ -56,7 +54,7 @@ func TestHybridMLDSA(t *testing.T) {
 		Key  []byte
 	}
 	require.NoError(t, ssh.Unmarshal([]byte(valid.PublicKey), &key))
-	require.Equal(t, composite.KeyAlgoMLDSA44Ed25519, key.Name)
+	require.Equal(t, ssh.KeyAlgoMLDSA44Ed25519, key.Name)
 
 	// keyWith returns the wire format of a key of type name holding k.
 	keyWith := func(name string, k []byte) []byte { return cat(str([]byte(name)), str(k)) }
@@ -113,10 +111,9 @@ func TestHybridMLDSA(t *testing.T) {
 			errUnsupported: ErrUnsupportedKeyType,
 		},
 		{
-			// x/crypto does not parse the type, and package sshcert
-			// refuses a certificate that is only a key.
+			// x/crypto refuses a certificate that is only a key.
 			name:           "key relabelled as a certificate",
-			mutate:         func(p *hybridParts) { p.key = keyWith(composite.CertAlgoMLDSA44Ed25519, key.Key) },
+			mutate:         func(p *hybridParts) { p.key = keyWith(ssh.CertAlgoMLDSA44Ed25519, key.Key) },
 			err:            ErrMalformedSignature,
 			errUnsupported: ErrUnsupportedKeyType,
 		},
@@ -136,7 +133,7 @@ func TestHybridMLDSA(t *testing.T) {
 			mutated.Signature = string(ssh.Marshal(ssh.Signature{Format: sig.Format, Blob: p.sig}))
 
 			want := tt.err
-			if !composite.Supported() {
+			if !hybridSupported() {
 				want = tt.errUnsupported
 			}
 			assertVerdict(t, verifyBlob(mutated.Marshal(), parityNamespace, parityMessage), want)
@@ -149,7 +146,7 @@ func TestHybridMLDSA(t *testing.T) {
 	signer := &testKey{typ: key.Name, blob: []byte(valid.PublicKey),
 		sign: func([]byte) *ssh.Signature { return &sig }}
 	signed, err := Sign(bytes.NewReader(parityMessage), signer, HashSHA512, parityNamespace)
-	if !composite.Supported() {
+	if !hybridSupported() {
 		assert.ErrorIs(t, err, ErrUnsupportedKeyType)
 		return
 	}
@@ -196,36 +193,26 @@ func readHybridCertSig(t *testing.T, name string) []byte {
 
 // TestHybridMLDSACertificates checks the signatures ssh-keygen made with
 // certificates of and from hybrid keys: Verify and VerifyAllowed accept
-// them, and refuse one whose CA signature is altered, and CertificateOf
-// gives the fields an IsRevoked function needs, from the signature's key
-// and from its wire encoding. Where hybrid keys
-// are not supported, each is refused: x/crypto parses no certificate from
-// a hybrid CA, and a certificate of a hybrid key is of a type that is not
-// supported.
+// them, and refuse one whose CA signature is altered; the signature's key is
+// an *ssh.Certificate whose fields an IsRevoked function can read. Where
+// hybrid keys are not supported, each is refused for its key type, as
+// x/crypto parses no certificate of or from a hybrid key.
 func TestHybridMLDSACertificates(t *testing.T) {
 	for name, keyID := range hybridCertSigs {
 		t.Run(name, func(t *testing.T) {
 			b := readHybridCertSig(t, name)
 			sig, err := ParseSignature(b)
-			if !composite.Supported() {
-				if strings.HasPrefix(name, "hybrid-") {
-					assert.ErrorIs(t, err, ErrUnsupportedKeyType)
-				} else {
-					assert.ErrorIs(t, err, ErrMalformedSignature)
-				}
+			if !hybridSupported() {
+				assert.ErrorIs(t, err, ErrUnsupportedKeyType)
 				return
 			}
 			require.NoError(t, err)
 			require.NoError(t, Verify(bytes.NewReader(parityMessage), sig, sig.PublicKey, HashSHA512, parityNamespace))
-			cert, ok := CertificateOf(sig.PublicKey)
+			cert, ok := sig.PublicKey.(*ssh.Certificate)
 			require.True(t, ok)
 			assert.Equal(t, keyID, cert.KeyId)
 			var w blob
 			require.NoError(t, ssh.Unmarshal(b, &w))
-			typ, _, _ := cutString([]byte(w.PublicKey))
-			fromWire, ok := CertificateOf(rawKey{typ, []byte(w.PublicKey)})
-			require.True(t, ok)
-			assert.Equal(t, cert.Serial, fromWire.Serial)
 
 			list, err := allowedsigners.ParseAll(strings.NewReader("alice cert-authority "+string(ssh.MarshalAuthorizedKey(cert.SignatureKey))), nil)
 			require.NoError(t, err)
@@ -236,7 +223,7 @@ func TestHybridMLDSACertificates(t *testing.T) {
 					Namespace:      parityNamespace,
 					// Revokes the certificate by serial if revoked.
 					IsRevoked: func(k ssh.PublicKey) bool {
-						c, ok := CertificateOf(k)
+						c, ok := k.(*ssh.Certificate)
 						return revoked && ok && c.Serial == cert.Serial
 					},
 				})
@@ -257,12 +244,11 @@ func TestHybridMLDSACertificates(t *testing.T) {
 
 // TestHybridMLDSACertificateSigners checks that Sign accepts a signer of
 // a certificate of or from a hybrid key, whether its public key is in wire
-// format, as from an SSH agent, or is a certificate a caller built, which
-// x/crypto cannot encode for a hybrid key. Where hybrid keys are not
-// supported, only the first form exists, and is refused: a certificate of
-// a hybrid key for its type, and one from a hybrid CA because x/crypto
-// cannot parse it. TestCertificateValuesRefused checks built
-// certificates there.
+// format, as from an SSH agent, or is a certificate a caller built. Where
+// hybrid keys are not supported, only the first form exists, and is
+// refused: a certificate of a hybrid key for its type, and one from a
+// hybrid CA because x/crypto cannot parse it. TestCertificateValuesRefused
+// checks built certificates there.
 func TestHybridMLDSACertificateSigners(t *testing.T) {
 	for name := range hybridCertSigs {
 		var w blob
@@ -272,8 +258,8 @@ func TestHybridMLDSACertificateSigners(t *testing.T) {
 		typ, _, _ := cutString([]byte(w.PublicKey))
 		wire := rawKey{typ, []byte(w.PublicKey)}
 		pubs := map[string]ssh.PublicKey{"wire": wire}
-		if p, err := keyalgo.ParsePublicKey([]byte(w.PublicKey)); err == nil {
-			cert, ok := sshcert.Of(p)
+		if p, err := ssh.ParsePublicKey([]byte(w.PublicKey)); err == nil {
+			cert, ok := p.(*ssh.Certificate)
 			require.True(t, ok)
 			pubs["built"] = cert
 		}
@@ -281,14 +267,8 @@ func TestHybridMLDSACertificateSigners(t *testing.T) {
 			t.Run(name+"/"+form, func(t *testing.T) {
 				signer := fixedSigner{pub: pub, sig: &sig}
 				signed, err := Sign(bytes.NewReader(parityMessage), signer, HashSHA512, parityNamespace)
-				if !composite.Supported() {
-					if strings.HasPrefix(name, "hybrid-") {
-						assert.ErrorIs(t, err, ErrUnsupportedKeyType)
-					} else {
-						// Like an RSA key over 16384 bits, which x/crypto
-						// cannot parse either.
-						assert.ErrorIs(t, err, ErrMalformedSignature)
-					}
+				if !hybridSupported() {
+					assert.ErrorIs(t, err, ErrUnsupportedKeyType)
 					return
 				}
 				require.NoError(t, err)
@@ -317,27 +297,27 @@ func (s fixedSigner) Sign(io.Reader, []byte) (*ssh.Signature, error) { return s.
 // one without a CA key, or one of a key it has no certificate type for,
 // such as a key that claims to be a hybrid key but is not one, or one
 // that reports another type than its encoding names, also nested in
-// another certificate. Where hybrid keys are not supported, Verify and Sign
-// refuse those of or from a hybrid key, by type or by encoding, for the
-// key type. Authorize never reports ErrStricter for them: no entry trusts
-// their CA for a principal they list.
+// another certificate. Verify and Sign refuse them as malformed, or, where
+// hybrid keys are not supported and x/crypto says so, for the key type.
+// Authorize never reports ErrStricter for them: no entry trusts their CA
+// for a principal they list.
 func TestCertificateValuesRefused(t *testing.T) {
-	malformedHybrid := rawKey{composite.KeyAlgoMLDSA44Ed25519, []byte("any")}
-	misnamedHybrid := rawKey{ssh.KeyAlgoED25519, cat(str([]byte(composite.KeyAlgoMLDSA44Ed25519)), str([]byte("any")))}
+	malformedHybrid := rawKey{ssh.KeyAlgoMLDSA44Ed25519, []byte("any")}
+	misnamedHybrid := rawKey{ssh.KeyAlgoED25519, cat(str([]byte(ssh.KeyAlgoMLDSA44Ed25519)), str([]byte("any")))}
 	ed := newEd25519Key(t).PublicKey()
 	empty, err := krl.ParseKeyList(nil)
 	require.NoError(t, err)
 	tests := []struct {
 		name string
 		cert *ssh.Certificate
-		// hybrid is set if Verify and Sign refuse the certificate with
-		// ErrUnsupportedKeyType where hybrid keys are not supported.
-		hybrid bool
 		// errAuthorize is the error of Authorize with an entry that trusts
 		// the Ed25519 CA, where the certificate is not refused for its
 		// type. FindPrincipals, which checks the CA signature first,
 		// refuses every one with ErrCertificateRejected.
 		errAuthorize error
+		// errUnsupported is the error of Authorize instead where hybrid
+		// keys are not supported, if another.
+		errUnsupported error
 	}{
 		{
 			name:         "nil certificate",
@@ -347,15 +327,23 @@ func TestCertificateValuesRefused(t *testing.T) {
 		{
 			name:         "certificate of a malformed hybrid key",
 			cert:         &ssh.Certificate{Key: malformedHybrid, SignatureKey: ed},
-			hybrid:       true,
 			errAuthorize: allowedsigners.ErrCertificateRejected,
 		},
 		{
 			// The entry does not trust this CA.
 			name:         "certificate from a malformed hybrid CA key",
 			cert:         &ssh.Certificate{Key: ed, SignatureKey: malformedHybrid},
-			hybrid:       true,
 			errAuthorize: allowedsigners.ErrPrincipalNotFound,
+		},
+		{
+			name:         "certificate without a key",
+			cert:         &ssh.Certificate{SignatureKey: ed},
+			errAuthorize: allowedsigners.ErrCertificateRejected,
+		},
+		{
+			name:         "certificate of a certificate without a key",
+			cert:         &ssh.Certificate{Key: &ssh.Certificate{SignatureKey: ed}, SignatureKey: ed},
+			errAuthorize: allowedsigners.ErrCertificateRejected,
 		},
 		{
 			name:         "certificate without a CA key",
@@ -368,28 +356,28 @@ func TestCertificateValuesRefused(t *testing.T) {
 			errAuthorize: allowedsigners.ErrCertificateRejected,
 		},
 		{
-			// Known as hybrid by the name in its encoding.
+			// Where hybrid keys are not supported, x/crypto does not read
+			// the key: its encoding does not match what it reports.
 			name:         "certificate of a hybrid key reporting another type",
 			cert:         &ssh.Certificate{Key: misnamedHybrid, SignatureKey: ed},
-			hybrid:       true,
 			errAuthorize: allowedsigners.ErrCertificateRejected,
 		},
 		{
-			name:         "certificate from a hybrid CA key reporting another type",
-			cert:         &ssh.Certificate{Key: ed, SignatureKey: misnamedHybrid},
-			hybrid:       true,
-			errAuthorize: allowedsigners.ErrPrincipalNotFound,
+			// Where hybrid keys are not supported, x/crypto says so when it
+			// parses it back.
+			name:           "certificate from a hybrid CA key reporting another type",
+			cert:           &ssh.Certificate{Key: ed, SignatureKey: misnamedHybrid},
+			errAuthorize:   allowedsigners.ErrPrincipalNotFound,
+			errUnsupported: allowedsigners.ErrCertificateRejected,
 		},
 		{
 			name:         "certificate of a certificate of a hybrid key",
 			cert:         &ssh.Certificate{Key: &ssh.Certificate{Key: malformedHybrid, SignatureKey: ed}, SignatureKey: ed},
-			hybrid:       true,
 			errAuthorize: allowedsigners.ErrCertificateRejected,
 		},
 		{
 			name:         "certificate from a certificate from a hybrid CA",
 			cert:         &ssh.Certificate{Key: ed, SignatureKey: &ssh.Certificate{Key: ed, SignatureKey: malformedHybrid}},
-			hybrid:       true,
 			errAuthorize: allowedsigners.ErrPrincipalNotFound,
 		},
 	}
@@ -398,37 +386,32 @@ func TestCertificateValuesRefused(t *testing.T) {
 			if tt.cert != nil {
 				tt.cert.Signature = &ssh.Signature{Format: ssh.KeyAlgoED25519}
 			}
-			errVerify := ErrMalformedSignature
-			if tt.hybrid && !composite.Supported() {
-				errVerify = ErrUnsupportedKeyType
+			refused := func(err error) bool {
+				return errors.Is(err, ErrMalformedSignature) || errors.Is(err, ErrUnsupportedKeyType)
 			}
-			// Verify checks the signature's key and the trusted key: the
-			// certificate in either refuses. As the trusted key, one that
-			// cannot be encoded, or is not refused for its type, does not
+			// Verify checks the signature's key and the trusted key. As the
+			// trusted key, a certificate that cannot be encoded does not
 			// match the signature's.
-			errTrusted := ErrPublicKeyMismatch
-			if errVerify == ErrUnsupportedKeyType {
-				errTrusted = ErrUnsupportedKeyType
-			}
 			for _, c := range []struct {
 				sigKey, trusted ssh.PublicKey
-				want            error
+				refused         func(error) bool
 			}{
-				{sigKey: tt.cert, trusted: tt.cert, want: errVerify},
-				{sigKey: ed, trusted: tt.cert, want: errTrusted},
+				{sigKey: tt.cert, trusted: tt.cert, refused: refused},
+				{sigKey: ed, trusted: tt.cert, refused: func(err error) bool { return errors.Is(err, ErrPublicKeyMismatch) }},
 			} {
 				sig := &Signature{Version: sigVersion, PublicKey: c.sigKey, Namespace: "file",
 					HashAlgorithm: HashSHA512, Signature: &ssh.Signature{Format: ssh.KeyAlgoED25519}}
-				assert.ErrorIs(t, Verify(unreadable{t}, sig, c.trusted, HashSHA512, "file"), c.want)
+				err := Verify(unreadable{t}, sig, c.trusted, HashSHA512, "file")
+				assert.True(t, c.refused(err), "Verify: %v", err)
 			}
 			_, err := Sign(unreadable{t}, fixedSigner{pub: tt.cert}, HashSHA512, "file")
-			assert.ErrorIs(t, err, errVerify)
+			assert.True(t, refused(err), "Sign: %v", err)
 
 			list, err := allowedsigners.ParseAll(strings.NewReader("a@x cert-authority "+string(ssh.MarshalAuthorizedKey(ed))), nil)
 			require.NoError(t, err)
 			errAuthorize := tt.errAuthorize
-			if errVerify == ErrUnsupportedKeyType {
-				errAuthorize = allowedsigners.ErrCertificateRejected
+			if tt.errUnsupported != nil && !hybridSupported() {
+				errAuthorize = tt.errUnsupported
 			}
 			_, err = list.Authorize(tt.cert, "a@x", "file", time.Time{})
 			assert.ErrorIs(t, err, errAuthorize)
@@ -436,11 +419,6 @@ func TestCertificateValuesRefused(t *testing.T) {
 			_, err = list.FindPrincipals(tt.cert, time.Time{})
 			assert.ErrorIs(t, err, allowedsigners.ErrCertificateRejected)
 			assert.True(t, empty.IsRevoked(tt.cert))
-			_, ok := CertificateOf(tt.cert)
-			assert.Equal(t, tt.cert != nil, ok)
 		})
 	}
-
-	_, ok := CertificateOf(nil)
-	assert.False(t, ok, "CertificateOf(nil)")
 }

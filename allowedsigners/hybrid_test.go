@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/hiddeco/sshsig/internal/composite"
 	"github.com/hiddeco/sshsig/internal/sshcert"
 )
 
@@ -30,11 +29,11 @@ func TestParse_HybridMLDSA(t *testing.T) {
 	blob := ssh.Marshal(struct {
 		Name string
 		Key  []byte
-	}{composite.KeyAlgoMLDSA44Ed25519, key})
+	}{ssh.KeyAlgoMLDSA44Ed25519, key})
 
 	lines := map[string][]byte{
-		"a@x " + keyLine(composite.KeyAlgoMLDSA44Ed25519, blob):                blob,
-		"a@x cert-authority " + keyLine(composite.KeyAlgoMLDSA44Ed25519, blob): blob,
+		"a@x " + keyLine(ssh.KeyAlgoMLDSA44Ed25519, blob):                blob,
+		"a@x cert-authority " + keyLine(ssh.KeyAlgoMLDSA44Ed25519, blob): blob,
 	}
 	for _, name := range []string{"hybrid-from-hybrid-ca", "hybrid-from-ed25519-ca", "ed25519-from-hybrid-ca"} {
 		b, err := os.ReadFile(filepath.Join("..", "testdata", name+"-cert.pub"))
@@ -46,7 +45,7 @@ func TestParse_HybridMLDSA(t *testing.T) {
 	}
 	for in, want := range lines {
 		e, _, err := Parse([]byte(in+"\n"), nil)
-		if !composite.Supported() {
+		if !hybridSupported() {
 			assert.ErrorIs(t, err, ErrMalformedEntry, in)
 			continue
 		}
@@ -67,13 +66,13 @@ func (k wireKey) Marshal() []byte                   { return k.blob }
 func (wireKey) Verify([]byte, *ssh.Signature) error { return errors.New("wireKey cannot verify") }
 
 // hybridTypeKey is a hybrid ML-DSA-44 and Ed25519 key in type and name
-// only, which needs no ML-DSA: x/crypto cannot marshal a certificate of it.
+// only, which needs no ML-DSA.
 type hybridTypeKey struct{}
 
-func (hybridTypeKey) Type() string { return composite.KeyAlgoMLDSA44Ed25519 }
+func (hybridTypeKey) Type() string { return ssh.KeyAlgoMLDSA44Ed25519 }
 
 func (hybridTypeKey) Marshal() []byte {
-	return ssh.Marshal(struct{ Name string }{composite.KeyAlgoMLDSA44Ed25519})
+	return ssh.Marshal(struct{ Name string }{ssh.KeyAlgoMLDSA44Ed25519})
 }
 
 func (hybridTypeKey) Verify([]byte, *ssh.Signature) error {
@@ -173,7 +172,7 @@ func TestList_HybridCertificateValues(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if composite.Supported() {
+			if hybridSupported() {
 				t.Skip("the certificate is refused as malformed, not for its key type")
 			}
 			cert := newCert()
@@ -232,10 +231,10 @@ func TestList_WellFormedHybridCertificate(t *testing.T) {
 	require.NoError(t, err)
 	ca := testSigner(t)
 	cert := &ssh.Certificate{
-		Key: wireKey{composite.KeyAlgoMLDSA44Ed25519, ssh.Marshal(struct {
+		Key: wireKey{ssh.KeyAlgoMLDSA44Ed25519, ssh.Marshal(struct {
 			Name string
 			Key  []byte
-		}{composite.KeyAlgoMLDSA44Ed25519, pk})},
+		}{ssh.KeyAlgoMLDSA44Ed25519, pk})},
 		CertType:        ssh.UserCert,
 		KeyId:           "id",
 		ValidPrincipals: []string{"a@x"},
@@ -283,7 +282,7 @@ func TestList_WellFormedHybridCertificate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			want := tt.unsupported
-			if composite.Supported() {
+			if hybridSupported() {
 				want = tt.supported
 			}
 			_, err := tt.list.Authorize(cert, "a@x", "file", time.Now())

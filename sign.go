@@ -10,7 +10,6 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/hiddeco/sshsig/internal/keyalgo"
 	"github.com/hiddeco/sshsig/internal/sshcert"
 )
 
@@ -48,21 +47,21 @@ func checkNamespace(namespace string) error {
 // or [Unarmor] instead to retrieve a Signature from a wire or armored (PEM)
 // format.
 //
-// A Signature returned by [ParseSignature] or [Unarmor] keeps the public
-// key exactly as it was encoded, which may differ from PublicKey.Marshal: a
+// A Signature returned by [ParseSignature], [Unarmor] or [Sign] keeps the
+// public key exactly as it was encoded, which may differ from PublicKey.Marshal: a
 // certificate can be signed by its certificate authority over an encoding
 // that [golang.org/x/crypto/ssh] does not write. [Signature.Marshal], and
 // the check of a certificate's signature in [Verify], use those bytes while
 // they still encode PublicKey. A Signature built by hand, or whose
 // PublicKey was replaced or changed since, uses PublicKey.Marshal instead.
 //
-// In a Signature returned by [ParseSignature] or [Unarmor], PublicKey is
-// an [*ssh.Certificate] for a certificate, except for a certificate of a
-// hybrid ML-DSA-44 and Ed25519 key ("ssh-mldsa44-ed25519-cert"), which
-// golang.org/x/crypto/ssh cannot represent: that is a value of an
-// unexported type whose Type method returns the certificate type. [Sign]
-// keeps the signer's key, such as an SSH agent's. Use [CertificateOf] to
-// read the fields of any certificate.
+// In a Signature returned by [ParseSignature], [Unarmor] or [Sign],
+// PublicKey is an [*ssh.Certificate] for a certificate. [Sign] returns a
+// copy of the signer's key parsed from its wire encoding, not the signer's
+// key itself, so a signer holding only a wire encoding, such as an SSH
+// agent's, gets the same types. Do not compare Signature values with ==: it
+// panics if PublicKey holds an uncomparable type, such as an Ed25519 key.
+// Compare the encodings of the keys instead.
 //
 // The encoding of a signature is not unique: the same signature can be
 // encoded in more than one way that [Verify] and ssh-keygen accept, e.g. an
@@ -85,7 +84,8 @@ type Signature struct {
 	Signature *ssh.Signature
 
 	// publicKey is the wire encoding of PublicKey in the signature it was
-	// parsed from, if any. It is a string to keep Signature comparable.
+	// parsed from or made with, if any. It is a string rather than a byte
+	// slice so that Signature remains a comparable type.
 	publicKey string
 }
 
@@ -104,7 +104,7 @@ func (s Signature) publicKeyBytes() []byte {
 	// The encodings differ, because the parsed one is not canonical, or
 	// because PublicKey was replaced or changed since.
 	raw := []byte(s.publicKey)
-	if p, err := keyalgo.ParsePublicKey(raw); err == nil && bytes.Equal(p.Marshal(), b) {
+	if bytes.Equal(sshcert.Canonical(raw), b) {
 		return raw
 	}
 	return b
@@ -140,7 +140,10 @@ func (s Signature) Marshal() []byte {
 //     authority of a certificate, is of a type or size ssh-keygen does not
 //     accept, such as DSA, ML-DSA or RSA under 1024 bits, or is a hybrid
 //     ML-DSA-44 and Ed25519 key where these keys are not supported (see
-//     the package documentation).
+//     the package documentation). A certificate that
+//     [golang.org/x/crypto/ssh] cannot parse, such as one from a DSA
+//     certificate authority or from an ML-DSA one before Go 1.27, is
+//     reported as [ErrMalformedSignature] instead.
 //   - [ErrUnsupportedSignatureFormat] if the signature algorithm is not
 //     allowed for the key, e.g. "ssh-rsa" (SHA-1) for an RSA key, or does
 //     not match the key type.
@@ -173,9 +176,9 @@ func ParseSignature(b []byte) (*Signature, error) {
 	if err := checkKeyType([]byte(sig.PublicKey)); err != nil {
 		return nil, err
 	}
-	pub, err := keyalgo.ParsePublicKey([]byte(sig.PublicKey))
+	pub, err := ssh.ParsePublicKey([]byte(sig.PublicKey))
 	if err != nil {
-		return nil, fmt.Errorf("%w: public key: %w", ErrMalformedSignature, err)
+		return nil, parseError("public key", err)
 	}
 
 	if err := checkSignature(pub, &sshSig); err != nil {
@@ -216,7 +219,7 @@ func ParseSignature(b []byte) (*Signature, error) {
 //     refuses, such as DSA, ML-DSA or RSA under 1024 bits, or is a hybrid
 //     ML-DSA-44 and Ed25519 key where these keys are not supported (see the
 //     package documentation). A certificate that [golang.org/x/crypto/ssh]
-//     cannot parse, such as one from a DSA certificate authority, or from
+//     cannot parse, such as one from a DSA certificate authority or from
 //     an ML-DSA one before Go 1.27, is reported as [ErrMalformedSignature]
 //     instead.
 //   - [ErrMalformedSignature] if the signer has no key, if its key cannot
@@ -255,7 +258,7 @@ func SignWithRand(m, rand io.Reader, signer ssh.Signer, h HashAlgorithm, namespa
 		return nil, err
 	}
 	pub := signer.PublicKey()
-	keyType, err := plainKeyType(pub)
+	pk, err := parsePlainKey(pub)
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +276,7 @@ func SignWithRand(m, rand io.Reader, signer ssh.Signer, h HashAlgorithm, namespa
 		sig *ssh.Signature
 	)
 
-	switch keyType {
+	switch pk.keyType {
 	case ssh.KeyAlgoRSA:
 		// For RSA signatures, the signature algorithm must be "rsa-sha2-512" or
 		// "rsa-sha2-256". Like OpenSSH, we match it to the hash algorithm.
@@ -304,15 +307,16 @@ func SignWithRand(m, rand io.Reader, signer ssh.Signer, h HashAlgorithm, namespa
 	if sig == nil {
 		return nil, errors.New("signer returned no signature")
 	}
-	if err := checkSignatureForType(keyType, sig); err != nil {
+	if err := checkSignatureForType(pk.keyType, sig); err != nil {
 		return nil, err
 	}
 
 	return &Signature{
 		Version:       sigVersion,
-		PublicKey:     pub,
+		PublicKey:     pk.parsed,
 		Namespace:     namespace,
 		HashAlgorithm: h,
 		Signature:     sig,
+		publicKey:     string(pk.wire),
 	}, nil
 }

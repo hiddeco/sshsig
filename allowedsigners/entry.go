@@ -28,9 +28,7 @@ type Entry struct {
 	// every applicable UTC offset. See [ParseOptions.Location].
 	ValidAfter, ValidBefore time.Time
 	// Key is the public key, or the CA key when CertAuthority is set. A
-	// certificate of a hybrid ML-DSA-44 and Ed25519 key is not an
-	// [*ssh.Certificate]: read its fields with
-	// [github.com/hiddeco/sshsig.CertificateOf].
+	// certificate is an [*ssh.Certificate].
 	Key ssh.PublicKey
 	// Comment is the text after the key, if any, without surrounding
 	// blanks.

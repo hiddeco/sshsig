@@ -86,17 +86,17 @@ func parseListedKey(declared string, blob []byte) (ssh.PublicKey, error) {
 	if !keyalgo.Allowed(declared) && !keyalgo.AllowedCert(declared) {
 		return nil, fmt.Errorf("%w: key type %q", ErrUnsupported, declared)
 	}
-	key, err := keyalgo.ParsePublicKey(blob)
+	key, err := ssh.ParsePublicKey(blob)
 	if err != nil {
 		if modulus, ok := unparsedRSA(blob); ok {
 			return nil, checkRSAModulus(modulus, 0, "key")
 		}
+		if errors.Is(err, errors.ErrUnsupported) {
+			return nil, fmt.Errorf("%w: %w", ErrUnsupported, err)
+		}
 		return nil, fmt.Errorf("%w: %v", ErrMalformed, err)
 	}
-	if cert, ok := sshcert.Of(key); ok {
-		if err := keyalgo.CheckCertificate(cert); err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrUnsupported, err)
-		}
+	if cert, ok := key.(*ssh.Certificate); ok {
 		if err := checkKey(cert.Key, 0, "certified key"); err != nil {
 			return nil, err
 		}

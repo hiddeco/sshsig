@@ -21,9 +21,6 @@ import (
 	"testing"
 
 	"golang.org/x/crypto/ssh"
-
-	"github.com/hiddeco/sshsig/internal/composite"
-	"github.com/hiddeco/sshsig/internal/sshcert"
 )
 
 // Keys and certificates for key-list inputs that ssh-keygen refuses or
@@ -264,21 +261,7 @@ func certBlob(t testing.TB, c *ssh.Certificate, ca ssh.Signer, signed, listed fu
 	c.Nonce = make([]byte, 32)
 	c.SignatureKey = ca.PublicKey()
 	c.Signature = nil
-	// sshcert.Marshal encodes a certificate of a hybrid key, which
-	// Certificate.Marshal cannot. Certificate.Marshal encodes one of a key
-	// whose type differs from its encoding, which sshcert.Marshal refuses
-	// and the DSA certificates are built with.
-	b := c.Marshal
-	if c.Key.Type() == composite.KeyAlgoMLDSA44Ed25519 {
-		b = func() []byte {
-			b, err := sshcert.Marshal(c)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return b
-		}
-	}
-	encoded := b()
+	encoded := c.Marshal()
 	data := encoded[:len(encoded)-4] // without the empty signature string
 	apply := func(f func([]byte) []byte) []byte {
 		if f == nil {
