@@ -53,6 +53,11 @@ jobs:
         run: ssh -V
 
       - name: Test
+        # macOS ships its own ssh-keygen, built with LibreSSL against the
+        # macOS libc, and its version follows the runner image. The parity
+        # tests must run against it, not skip.
+        env:
+          SSHSIG_OPENSSH_REQUIRED: ${{ matrix.platform == 'macos-latest' && '1' || '' }}
         run: make test
 
   openssh-parity:
@@ -77,10 +82,6 @@ jobs:
             os: ubuntu-latest
             version: 10.6p2
             sha256: muRIcgkM8vBrPPn/FH5/FvMJZxNAdj7S+ZJIOYrinVs=
-          # The runner's own ssh-keygen, built with LibreSSL against the
-          # macOS libc. Its version follows the runner image.
-          - name: macOS system (LibreSSL)
-            os: macos-latest
 
     steps:
       - name: Checkout code
@@ -94,7 +95,6 @@ jobs:
           go-version: 1.27.x
 
       - name: Build OpenSSH
-        if: matrix.version != ''
         uses: ./.github/actions/openssh
         with:
           version: ${{ matrix.version }}
