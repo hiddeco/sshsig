@@ -72,19 +72,6 @@ func (h HashAlgorithm) New() (hash.Hash, error) {
 	return supportedHashAlgorithms[h].New(), nil
 }
 
-// Hash returns a new [hash.Hash] computing the hash algorithm. It panics if
-// the hash algorithm cannot be used.
-//
-// Deprecated: Use [HashAlgorithm.New], which returns an error instead of
-// panicking.
-func (h HashAlgorithm) Hash() hash.Hash {
-	hf, err := h.New()
-	if err != nil {
-		panic("sshsig: " + err.Error())
-	}
-	return hf
-}
-
 // String returns the string representation of the hash algorithm.
 func (h HashAlgorithm) String() string {
 	return string(h)
