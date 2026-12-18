@@ -16,5 +16,9 @@ updates:
       - "/.github/actions/*"
     schedule:
       interval: "weekly"
+    groups:
+      codeql:
+        patterns:
+          - "github/codeql-action/*"
     cooldown:
       default-days: 7
